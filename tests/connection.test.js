@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { connectVideoTab } from "../src/connection.js";
+import { connectVideoTab } from "../extension/connection.js";
 
 test("missing YouTube receiver is reattached once for concurrent panel requests", async () => {
   const previous = globalThis.chrome;

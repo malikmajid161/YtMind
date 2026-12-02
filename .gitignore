@@ -3,3 +3,5 @@ dist/
 artifacts/
 *.zip
 .env*
+
+__pycache__/

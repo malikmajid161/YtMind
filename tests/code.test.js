@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateCode } from "../src/code.js";
+import { validateCode } from "../agents/code.js";
 test("code extraction rejects invented lines and retains exact whitespace and source identity", () => {
   const evidence = [
     {

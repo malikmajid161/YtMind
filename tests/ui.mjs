@@ -1,7 +1,7 @@
 import { chromium } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { previewServer } from "../scripts/preview.mjs";
+import { previewServer } from "../shared/tooling/preview.mjs";
 import { testStudio } from "./studio.mjs";
 import { testLiveStudio } from "./live-studio.mjs";
 const server = await previewServer(4174);
@@ -21,6 +21,30 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("http://127.0.0.1:4174/panel.html?preview");
   await page.getByText("YOUR STUDY NOTES", { exact: true }).waitFor();
+  const notesTab = page.locator('.tabs [data-tab="notes"]');
+  assert.equal(await notesTab.getAttribute("aria-current"), "page");
+  assert.equal(
+    await notesTab.evaluate((el) => getComputedStyle(el).fontSize),
+    "12px",
+  );
+  await page.locator("#workspace-open").click();
+  await page.locator("#workspace-hub").waitFor({ state: "visible" });
+  assert.equal(
+    await page
+      .locator(".hub-navigation button svg")
+      .first()
+      .evaluate((el) => getComputedStyle(el).width),
+    "14px",
+  );
+  assert.equal(
+    await page
+      .locator(".workspace-feature-card strong")
+      .first()
+      .evaluate((el) => getComputedStyle(el).fontSize),
+    "12px",
+  );
+  await page.locator("#workspace-hub-close").click();
+
   await page.locator(".source-proof summary").first().click();
   assert.ok(
     (await page.locator(".source-proof pre").first().textContent()).includes(

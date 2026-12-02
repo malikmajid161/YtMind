@@ -1,9 +1,10 @@
 import { chromium } from "@playwright/test";
-import { previewServer } from "../scripts/preview.mjs";
+import { previewServer } from "../shared/tooling/preview.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import assert from "node:assert/strict";
-const server = await previewServer(4175);
+const server = await previewServer(0);
+const origin = `http://127.0.0.1:${server.address().port}`;
 let browser;
 const fixtures = [
   {
@@ -41,6 +42,24 @@ const fixtures = [
     color: "#777777",
     background: "#bbbbbb",
   },
+  {
+    id: "small-dark",
+    text: "const total = count + 1;",
+    font: 16,
+    kind: "code",
+    color: "#cccccc",
+    background: "#202020",
+  },
+  {
+    id: "soft-low-contrast",
+    text: "Check the original source",
+    font: 16,
+    kind: "prose",
+    color: "#888888",
+    background: "#aaaaaa",
+    blur: 1.2,
+  },
+  { id: "tiny-slide", text: "Review source code", font: 9, kind: "prose" },
 ];
 const normalize = (s) => s.replace(/\s+/g, " ").trim();
 function editDistance(a, b) {
@@ -67,9 +86,9 @@ try {
   const page = await browser.newPage();
   const network = [];
   page.on("request", (r) => {
-    if (!r.url().startsWith("http://127.0.0.1:4175/")) network.push(r.url());
+    if (!r.url().startsWith(origin + "/")) network.push(r.url());
   });
-  await page.goto("http://127.0.0.1:4175/panel.html");
+  await page.goto(origin + "/panel.html?preview");
   await page.evaluate(() => {
     globalThis.chrome = {
       runtime: { getURL: (path) => `${location.origin}/${path}` },
@@ -86,16 +105,23 @@ try {
       ctx.fillRect(0, 0, 1200, 150);
       ctx.fillStyle = f.color || "black";
       ctx.font = `${f.font}px ${f.kind === "prose" ? "Arial" : "Consolas"}`;
+      if (f.blur) ctx.filter = `blur(${f.blur}px)`;
       ctx.fillText(f.text, 24, 90);
       const { recognize } = await import("/ocr.js");
       const start = performance.now();
+      const baseline = await recognize(
+        canvas.toDataURL("image/png"),
+        0,
+        "eng",
+        { preprocessing: false },
+      );
       const data = await Promise.race([
         recognize(canvas.toDataURL("image/png")),
         new Promise((_, reject) =>
           setTimeout(() => reject(new Error("Local OCR timed out")), 45000),
         ),
       ]);
-      return { ...data, latencyMs: performance.now() - start };
+      return { ...data, baseline, latencyMs: performance.now() - start };
     }, fixture);
     const actual = normalize(output.text),
       expected = normalize(fixture.text);
@@ -106,6 +132,13 @@ try {
       latencyMs: output.latencyMs,
       exactMatch: actual === expected,
       characterErrorRate: editDistance(expected, actual) / expected.length,
+      baseline: {
+        text: normalize(output.baseline.text),
+        characterErrorRate:
+          editDistance(expected, normalize(output.baseline.text)) /
+          expected.length,
+      },
+      preprocessing: output.preprocessing,
     });
   }
   // Exercise two independent slots with concurrent recognition, not mocked OCR.
@@ -168,9 +201,9 @@ try {
     externalRequests: network,
     results,
   };
-  await mkdir("research/results", { recursive: true });
+  await mkdir("docs/research/results", { recursive: true });
   await writeFile(
-    "research/results/ocr-controlled.json",
+    "docs/research/results/ocr-controlled.json",
     JSON.stringify(report, null, 2),
   );
   console.log(

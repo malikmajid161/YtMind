@@ -1,9 +1,9 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readingURL } from "../src/web-history.js";
-import { Store } from "../src/db.js";
-import { createService } from "../src/service.js";
+import { readingURL } from "../shared/web-history.js";
+import { Store } from "../shared/db.js";
+import { createService } from "../shared/service.js";
 function services() {
   const name = "reading-" + crypto.randomUUID();
   const store = new Store(name);

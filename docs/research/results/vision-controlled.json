@@ -1,0 +1,95 @@
+{
+  "date": "2026-10-22T06:15:27.847Z",
+  "scope": "Eight deterministic synthetic sampled frames plus authored code canvas; not a real-video benchmark or trained-classifier evaluation",
+  "results": [
+    {
+      "kind": "slide",
+      "time": 0,
+      "key": true,
+      "cut": true,
+      "selected": true,
+      "boundary": true,
+      "label": "slide",
+      "latencyMs": 17.70229999999998
+    },
+    {
+      "kind": "slide",
+      "time": 5,
+      "key": false,
+      "cut": false,
+      "selected": false,
+      "boundary": false,
+      "label": "slide",
+      "latencyMs": 10.58299999999997
+    },
+    {
+      "kind": "slide",
+      "edit": true,
+      "time": 10,
+      "key": true,
+      "cut": false,
+      "selected": true,
+      "boundary": false,
+      "label": "slide",
+      "latencyMs": 8.866999999999962
+    },
+    {
+      "kind": "code",
+      "time": 15,
+      "key": true,
+      "cut": true,
+      "selected": true,
+      "boundary": true,
+      "label": "code-screen",
+      "latencyMs": 3.5331999999999653
+    },
+    {
+      "kind": "code",
+      "time": 20,
+      "key": false,
+      "cut": false,
+      "selected": false,
+      "boundary": false,
+      "label": "code-screen",
+      "latencyMs": 4.699200000000019
+    },
+    {
+      "kind": "code",
+      "edit": true,
+      "time": 25,
+      "key": true,
+      "cut": false,
+      "selected": true,
+      "boundary": false,
+      "label": "code-screen",
+      "latencyMs": 5.983699999999999
+    },
+    {
+      "kind": "diagram",
+      "time": 30,
+      "key": true,
+      "cut": true,
+      "selected": true,
+      "boundary": true,
+      "label": "diagram-like",
+      "latencyMs": 5.34820000000002
+    },
+    {
+      "kind": "diagram",
+      "time": 35,
+      "key": false,
+      "cut": false,
+      "selected": false,
+      "boundary": false,
+      "label": "diagram-like",
+      "latencyMs": 5.3781999999999925
+    }
+  ],
+  "meanAnalysisMs": 7.761849999999988,
+  "realLocalOCR": true,
+  "blurMeasurement": {
+    "sharp": 0.014810218699487182,
+    "blurred": 0.000020197960296097083
+  },
+  "externalRequests": 0
+}

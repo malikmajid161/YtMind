@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YTMind | Video workspace</title>
+  <link rel="stylesheet" href="video-workspace.css" />
+  <body>
+    <header><strong>YTMind</strong><span>Video workspace</span></header>
+    <main>
+      <h1>Analyze a YouTube video</h1>
+      <p id="source">Connecting to the video…</p>
+      <nav aria-label="Workspace sections">
+        <button data-view="dashboard" aria-pressed="false">
+          Workflow dashboard
+        </button>
+        <button data-view="agent" aria-pressed="true">Video agents</button>
+        <button data-view="vision" aria-pressed="false">Computer vision</button>
+        <button data-view="settings" aria-pressed="false">Settings</button>
+      </nav>
+      <section id="dashboard" hidden></section>
+      <section id="agent">
+        <form id="run">
+          <label
+            >Task
+            <select id="task"></select
+          ></label>
+          <label id="language-field" hidden
+            >Target language
+            <input id="language" value="English" maxlength="60"
+          /></label>
+          <label class="check"
+            ><input type="checkbox" id="detect-objects" /> Identify objects with
+            Groq Vision</label
+          >
+          <button id="start" disabled>Run agent</button>
+        </form>
+        <article id="answer" hidden>
+          <h2>Agent output</h2>
+          <div id="answer-text"></div>
+          <ul id="references" aria-label="External sources"></ul>
+        </article>
+      </section>
+      <section id="vision" hidden>
+        <h2>Frame scan</h2>
+        <progress
+          id="progress"
+          value="0"
+          max="6"
+          aria-label="Frames scanned"
+        ></progress>
+        <div id="thumbnails" class="cards"></div>
+        <h2>Detected scenes</h2>
+        <div id="scenes" class="cards"></div>
+        <p class="hint">
+          Local estimates from sampled frames. Region labels describe visual
+          layouts such as text and panels.
+        </p>
+      </section>
+      <section id="settings" hidden>
+        <h2>Access and provider</h2>
+        <label
+          >Groq vision model <input id="vision-model" maxlength="120"
+        /></label>
+        <p>
+          Object identification sends up to three frames to Groq when selected
+          for a run.
+        </p>
+        <p>Manage YouTube capture, Cloud AI permission and the Groq API key.</p>
+        <button id="open-settings" type="button">
+          Open extension settings
+        </button>
+      </section>
+      <section id="activity" aria-label="Agent activity">
+        <ol id="stages" aria-label="Execution graph"></ol>
+        <details>
+          <summary>Saved execution record</summary>
+          <ol id="run-events"></ol>
+        </details>
+        <button type="button" class="secondary" id="cancel" disabled>
+          Cancel
+        </button>
+        <p id="status" role="status" aria-live="polite">
+          Choose a task to begin.
+        </p>
+      </section>
+    </main>
+    <script type="module" src="video-workspace.js"></script>
+  </body>
+</html>

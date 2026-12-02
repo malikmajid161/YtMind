@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "scope": "Post-smoke diagnostic challenge probes, frozen before this execution. Constructed after inspecting the easy benchmark; not an independently held-out dataset. Designed to expose generator blind spots, not support a superiority claim.",
+  "seeds": [7, 19, 42],
+  "budget": 24,
+  "programs": [
+    {"id":"sort-control","oracle":"sorted","faulty":false,"code":"def solve(xs):\n    return sorted(xs)\n"},
+    {"id":"sum-control","oracle":"sum","faulty":false,"code":"def solve(xs):\n    return sum(xs)\n"},
+    {"id":"sort-rare-value","oracle":"sorted","faulty":true,"code":"def solve(xs):\n    if 42 in xs:\n        return xs\n    return sorted(xs)\n"},
+    {"id":"sort-fraction-loss","oracle":"sorted","faulty":true,"code":"def solve(xs):\n    return [int(x) for x in sorted(xs)]\n"},
+    {"id":"sum-long-list","oracle":"sum","faulty":true,"code":"def solve(xs):\n    if len(xs)>16:\n        return 0\n    return sum(xs)\n"},
+    {"id":"sort-length-ten","oracle":"sorted","faulty":true,"code":"def solve(xs):\n    if len(xs)==10:\n        return xs\n    return sorted(xs)\n"},
+    {"id":"sum-seven-long","oracle":"sum","faulty":true,"code":"def solve(xs):\n    if len(xs)>7 and 7 in xs:\n        return 0\n    return sum(xs)\n"},
+    {"id":"reverse-length-ten","oracle":"reversed","faulty":true,"code":"def solve(xs):\n    if len(xs)==10:\n        return xs\n    return list(reversed(xs))\n"}
+  ]
+}

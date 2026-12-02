@@ -1,9 +1,54 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Store } from "../src/db.js";
-import { createService } from "../src/service.js";
-import { defaults } from "../src/core.js";
+import { Store } from "../shared/db.js";
+import { createService } from "../shared/service.js";
+import { defaults } from "../shared/core.js";
+import { analyzeVisualFrame, createVisualTracker } from "../cv/vision.js";
+import { fixtureFrame } from "./vision-fixtures.js";
+
+test("visual keyframes and region tracks survive duplicate or missing OCR", async () => {
+  const [service] = services();
+  const videoId = "visual12345";
+  await service.dispatch({ type: "SESSION", videoId, title: "CV fixture" });
+  const pixels = fixtureFrame("slide");
+  const visual = createVisualTracker("stored").sample(
+    analyzeVisualFrame(pixels.pixels, pixels.width, pixels.height),
+    0,
+  ).visual;
+  for (let i = 0; i < 2; i++) {
+    const id = await service.dispatch({
+      type: "FRAME",
+      videoId,
+      timestamp: i * 5,
+      image: "data:image/jpeg;base64,AAAA",
+      visual,
+    });
+    await service.dispatch({
+      type: "OCR",
+      id,
+      text: "def run():\n    return result",
+      confidence: 95,
+    });
+  }
+  const empty = await service.dispatch({
+    type: "FRAME",
+    videoId,
+    timestamp: 10,
+    image: "data:image/jpeg;base64,AAAA",
+    visual,
+  });
+  await service.dispatch({ type: "OCR", id: empty, text: "", confidence: 0 });
+  const frames = await service.dispatch({ type: "FRAMES", videoId });
+  assert.equal(frames.length, 3);
+  assert.equal(frames.filter((frame) => frame.status === "ready").length, 2);
+  assert.equal(frames.find((frame) => frame.id === empty).status, "no-text");
+  assert.ok(frames.every((frame) => frame.visual.regions.length > 0));
+  assert.equal(
+    frames.find((frame) => frame.status === "ready").visual.label,
+    "code-screen",
+  );
+});
 function services() {
   const name = "multi-" + crypto.randomUUID();
   const factory = () =>
@@ -177,9 +222,12 @@ test("Ask uses captured foreign-language context even when English keywords do n
   const oldFetch = globalThis.fetch;
   let request;
   globalThis.fetch = async (_, options) => {
-    request = JSON.parse(options.body);
+    const body = JSON.parse(options.body);
+    if (!body.response_format) request = body;
     return Response.json({
-      choices: [{ message: { content: "The source describes a book. [E1]" } }],
+      choices: [{ message: { content: body.response_format
+        ? JSON.stringify({ status: "supported", reason: "Matches the caption.", claims: [{ text: "The source describes a book.", verdict: "supported", refs: [1] }] })
+        : "The source describes a book. [E1]" } }],
     });
   };
   try {
@@ -193,6 +241,7 @@ test("Ask uses captured foreign-language context even when English keywords do n
     assert.ok(output.evidence.length > 0);
     assert.ok(JSON.stringify(request).includes("یہ ایک کتاب ہے"));
     assert.ok(JSON.stringify(request).includes("clear English"));
+    assert.equal(output.verification.status, "supported");
   } finally {
     globalThis.fetch = oldFetch;
   }

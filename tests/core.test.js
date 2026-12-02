@@ -11,7 +11,7 @@ import {
   batchEvidence,
   combineParts,
   normalizeCitations,
-} from "../src/core.js";
+} from "../shared/core.js";
 const evidence = [
   {
     id: "v:0",

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { searchLibrary } from "../src/library-search.js";
+import { searchLibrary } from "../shared/library-search.js";
 const sessions = [
   {
     id: "a",

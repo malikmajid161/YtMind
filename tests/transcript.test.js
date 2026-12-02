@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TranscriptFetcher } from "../src/transcript.js";
+import { TranscriptFetcher } from "../shared/transcript.js";
 test("caption JSON preserves timestamps and merges segments without changing signed URLs", () => {
   const parser = new TranscriptFetcher();
   assert.deepEqual(

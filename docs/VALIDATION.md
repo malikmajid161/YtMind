@@ -18,7 +18,7 @@ Updated 14 October 2026. Software tests, real provider integration and output ac
 | Retrieval                           | BM25 27/32 top-1; v1 26/32                      | Authored fixtures; v1 higher recall@3; paired p=1.0, no reliable superiority                                                                                                                      |
 | Production dependencies             | Zero vulnerabilities reported                   | npm audit --omit=dev at this session                                                                                                                                                              |
 
-Raw observations are in research/results. Full copyrighted audio/lyrics and provider raw transcript responses are confined to ignored local artifacts. Keys remain in ignored local configuration and browser storage.
+Raw observations are in docs/research/results. Full copyrighted audio/lyrics and provider raw transcript responses are confined to ignored local artifacts. Keys remain in ignored local configuration and browser storage.
 
 All real user flows call Groq using the configured key. Design preview is explicitly selected with ?preview; the normal browser URL opens the working app. Unit mocks establish engineering behavior and never replace production responses.
 

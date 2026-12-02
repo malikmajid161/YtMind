@@ -1,4 +1,30 @@
-# YTMind 3.0
+# YTMind 3.0.50
+
+The YouTube workflow dashboard is available from Workspace. Its local runtime provides durable runs, a six-agent LangGraph flow, authenticated event streaming, optional multilingual Chroma retrieval and NLI, and read-only MCP tools. See [workflow setup and limits](docs/WORKFLOW_RUNTIME.md). The standard extension keeps heavy models and dashboard OCR in the separate local service.
+
+From this directory, run `npm ci` and `npm run build`. Load `dist/` as an unpacked extension in Chrome, then reload any open YouTube tab. Open a video and click the YTMind toolbar icon to open the side panel for saved sources and study tools.
+
+The video workspace has sections for agents, computer vision and settings. The scanner samples six frames from the current playback position over approximately five seconds. Play the video for broader visual coverage. Scene labels and region strength are local heuristic measurements. Cloud tasks use sampled transcript text and scene descriptions after Cloud AI is enabled and a Groq key is configured. Fact-checking sends up to three short claim queries to Wikipedia and reports gaps when the returned excerpts cannot support a conclusion. Scene detection runs locally. Select Identify objects with Groq Vision to send up to three representative frames for optional object labels and model confidence scores. Run state stays in the workspace tab until it is closed.
+
+`npm run build` creates the standard build and enforces a 5,000,000-byte unpacked limit. `npm run build:extended` replaces `dist/` with the optional English and Urdu offline OCR and Python-enabled edition. Run `npm run build` again to restore the standard package. The manifest uses the display version 3.0.50 and an internal version that can upgrade the previous 30.0.51 build.
+
+| Directory | Contents |
+| --- | --- |
+| `extension/` | Chrome manifest, entry points, content capture, and browser assets |
+| `agents/` | Agent definitions, orchestration, reasoning and lookup tools |
+| `cv/` | Frame extraction, analysis, tracking and offline OCR |
+| `ui/` | Video workspace, side panel, settings, and print |
+| `desktop/` | Windows companion stub |
+| `shared/` | Source handling, storage, utilities, and build tooling |
+| `docs/` | Architecture, research and validation |
+| `tests/` | Unit and browser tests |
+
+Run `npm run check` for unit tests, duplicate detection and the standard build. Run `npm run test:video-workspace` for a Chromium integration test of the toolbar popup and local video pipeline. See [the full source tree](docs/FILE_TREE.md), [pipeline architecture](docs/VIDEO_AGENT_PIPELINE.md) and [contribution rules](CONTRIBUTING.md).
+
+## Existing workflows
+
+
+**Visual analysis update (3.0.43):** Frames now includes sampled visual sections, candidate frame types, tracked text/graphic panels, representative keyframes, quality measurements and visual-analysis JSON export. Live video pixels and uploaded images are analyzed locally. Labels are classical-CV hypotheses, not trained semantic classifications. See [computer vision implementation and evaluation](docs/COMPUTER_VISION.md) and run `npm run test:vision`.
 
 A working YouTube learning app with source-linked notes, PDF export, code-file extraction, multi-video research, narration–screen comparison and action lists.
 
@@ -27,7 +53,7 @@ The extension uses captions when available. Missing captions use the tab-audio A
 
 Live capture discards ads and sections interrupted by seeking or speed changes. Use normal-speed playback for aligned speech timestamps. The first audio section is approximately ten seconds, then sections are approximately thirty seconds. Transcription latency and provider quotas vary. Backpressure is bounded and skipped audio is disclosed; import the full audio when complete coverage matters.
 
-The native packaged extension and offscreen lifecycle pass automated checks. A headless keyboard test could not invoke the toolbar action and did not exercise actual tab-audio activation; desktop toolbar acceptance remains unverified. Its failed observation is retained in research/results/native-audio-smoke.json.
+The native packaged extension and offscreen lifecycle pass automated checks. A headless keyboard test could not invoke the toolbar action and did not exercise actual tab-audio activation; desktop toolbar acceptance remains unverified. Its failed observation is retained in docs/research/results/native-audio-smoke.json.
 
 ## Agent workflows
 
@@ -69,11 +95,11 @@ npm run test:ocr:urdu
 npm run package
 ```
 
-Explicit live tests use only an ignored .env.local key: test:audio:live, test:art-track:live, test:link:live, test:batch:live and test:code:live. They can incur provider usage and produce observations under research/results. Mocked tests are separate engineering evidence; they do not establish real model quality.
+Explicit live tests use only an ignored .env.local key: test:audio:live, test:art-track:live, test:link:live, test:batch:live and test:code:live. They can incur provider usage and produce observations under docs/research/results. Mocked tests are separate engineering evidence; they do not establish real model quality.
 
 Measured real workflows include the user's 6:36 Urdu Art Track, paste-link generation/verification, automatic code export, and notes for five authored lecture excerpts. The excerpts are not five full lecture videos. Some SAGE checks hit quotas and remained Unchecked. Raw failures and scope limitations are retained. See docs/VALIDATION.md and docs/VIDEO_COVERAGE.md.
 
-The research protocol targets English coding/technical tutorials. The paper is preliminary: synthetic pilots and integration tests do not establish competitor superiority or publication-ready accuracy. See research/PROTOCOL.md, research/PILOT_RESULTS.md and research/PAPER_DRAFT.md. Original plans are preserved in docs/original and v1 in the v1-before-rebuild tag.
+The research protocol targets English coding/technical tutorials. The paper is preliminary: synthetic pilots and integration tests do not establish competitor superiority or publication-ready accuracy. See docs/research/PROTOCOL.md, docs/research/PILOT_RESULTS.md and docs/research/PAPER_DRAFT.md. Original plans are preserved in docs/original and v1 in the v1-before-rebuild tag.
 
 ### Captionless videos in the extension
 
@@ -96,3 +122,39 @@ Silent videos can use captured screen text without captions or audio. Open YTMin
 Library now saves readable webpages automatically on this device as you browse. Use **Pause reading history** / **Resume reading history** there; the extension icon's ON/OFF badge reflects that preference. Search saved page text, open its original link, export the history, or delete individual entries. Page snapshots are local and are not automatically sent to AI. Forms, editable fields, private browsing and known sensitive pages are excluded; exclusions are heuristic, so pause before reading private material. This does not record all browser actions, password entry, downloads or every media player, and does not recover browsing from before installation. Some pages and built-in PDF viewers cannot be read. Chrome may request expanded website access after this update.
 
 Under Notes, use **Quiz me** or **Create flashcards**, then reveal answers and follow their source references. **Your notebook & saved moments** stores your own notes and labelled timestamps separately from captured evidence. Search your video Library for phrases in saved titles, transcripts, generated answers, notebook notes and bookmark labels. Use Save my notes to persist your notebook edits.
+
+
+### Page workspace and 24-hour browsing memory (3.0.35)
+YouTube retains its video workspace. Other tabs show page Summary, Ask, Actions, Graph, Overview and Library. Ask includes **Help me with this page**, which gives source-aware task guidance; it does not perform clicks or submissions.
+
+Library offers **Enable Chrome history - keep 24 hours**. Chrome requests the optional history permission once. Enabling it deletes Chrome visit records older than 24 hours and activates 24-hour YTMind retention, including saved/pinned records. Export anything you want to keep first. Cleanup runs on startup and approximately every five minutes while Chrome runs, so expiration is not exact while the browser is closed. Sign-in cookies and Chrome passwords remain untouched. No cookies or password permission is requested; requests to Groq explicitly omit cookies.
+
+Use **Open tabs & recent history** for current tab titles/URLs and recent Chrome visit metadata. The listing returns up to 10,000 matching URLs. Earlier visit metadata does not recover uncaptured page text or interactions. Each captured page has a Markdown report and JSON export with its original identity, readable text, recorded clicks/navigation/scroll milestones, personal notes and generated results. Capture excludes editable fields, password/payment forms, known sensitive sites and security challenges; coverage is partial, not a complete recording of every action. Screenshots of arbitrary websites are not recorded by this release.
+
+
+### Browser Agent and Web Scraper (3.0.36)
+Ordinary websites now have a floating **YTMind** button that opens the native side panel. After updating this checkout, run `npm run build`, reload YTMind at `chrome://extensions`, and refresh any existing website tabs. Chrome internal pages such as `chrome://settings` and the Chrome Web Store cannot be captured or automated by content scripts; use the toolbar icon to open the workspace there. History exclusions still apply to private sites.
+
+Provider automation waits briefly for Send to become enabled after entering the prompt, and can keep reading a response when the prompt box is no longer shown. Live provider layouts and sign-in/security checks may still need attention. Website collection requires `npm run start:helper` running in a separate terminal, paired to the installed extension ID as described above.
+
+To ask Claude or ChatGPT about code on the current webpage, open Browser Agent on that code page, check **Include current page text/code with my task**, and ask your question. Run sends a fresh readable-page capture with the prompt. Only captured text is shared; hidden code, private/excluded sites, local files and editor contents may require pasting the code or attaching a file. Browser Agent requires the installed extension; the standalone browser app now explains this instead of returning “Unknown request.” An older running extension background also prompts you to reload it.
+
+Version 3.0.40 adds explicit capture of mounted Monaco/CodeMirror editors and rendered code blocks for Browser Agent, including open shadow roots. This is separate from automatic reading history, which still excludes editor contents. Code is sent ahead of output logs; notebook output alone is rejected when no source cells can be read. Captures identify whether text came from a mounted model or rendered editor lines, and disclose truncation. Unmounted/virtualized cells and inaccessible frames can remain unavailable; export the notebook as text for complete review. Old content scripts now stop cleanly if Chrome removes their runtime APIs during an extension reload.
+
+Version 3.0.41 shows monitored provider replies as they arrive, both inside Browser Agent and in a Provider answer card in the workspace. On a Claude or ChatGPT conversation, **Read latest answer** explicitly reads the latest assistant reply from that tab without sending another message. This works after losing the original task monitor, but does not add private chat conversations to automatic reading history. Responses currently remain in the open workspace; export reports before closing it.
+
+Version 3.0.42 reads the latest assistant explanation automatically while YTMind is open on a Claude or ChatGPT conversation, and checks for updates approximately every five seconds while the panel is visible. **Refresh explanation** requests an immediate update. The provider-page status now identifies this answer view instead of reporting that capture is unavailable. This does not save private chat conversations to reading history or submit messages to the provider.
+
+Open **Menu > Browser Agent** on YouTube or another tab. Choose Claude or ChatGPT, describe a task, optionally attach PDF/DOCX/TXT/Markdown/CSV (up to 8 MB), then Run. YTMind opens a new provider tab in your existing Chrome profile; sign in there if required. It attempts to attach and send, monitors the response, and offers Markdown/JSON export. If a provider requires attention, use Continue after sign-in, or send manually and choose Read response. Stop monitoring cannot undo a message already sent. Provider adapters are best effort and can require manual assistance after website changes; they are not a universal autonomous browser agent. Passwords and cookies are not read or transferred. The explicitly attached document and prompt are sent to the chosen provider website. Active task data is in memory and can be lost on extension/service-worker reload.
+
+Open **Menu > Web Scraper** for public text, links, tables or cleaned HTML from 1-10 URLs. Collection runs in a separate headless Selenium browser through the local helper. It does not use your sign-in profile. Setup once with `npm run setup:browser`, then run `npm run start:helper`. HTML collection removes scripts, forms, hidden content and most attributes; HTML export is a cleaned DOM snapshot, not a faithful archival copy or a complete website download. Collection is not performed on security challenge pages or detected password/payment forms. The selected collection mode determines extraction; arbitrary natural-language browser commands are not executed as code.
+
+Verification commands: `npm run check`, `npm run test:browser-agent`, `node tests/browser-scraper.mjs`, `npm run test:reading`, `npm run test:ui`. Provider upload/submission/response tests use controlled fixture HTML, not a live signed-in AI account. Selenium has also been checked against a controlled webpage and a real public page (Example Domain).
+
+
+### Browser answer readability (3.0.50)
+Claude/ChatGPT replies now retain visible headings, lists, tables, code and source links and use the same safe Markdown reader as YouTube notes. Browser-task Markdown exports retain that formatting; JSON keeps raw text and structured text separately. At a glance contains selected quoted excerpts, not an AI-generated summary. Long captures are labelled partial. The narrow controlled experiment and novelty limitations are in docs/research/BROWSER_STRUCTURE_PILOT.md; run it with node tests/browser-structure.mjs.
+
+### Chrome tasks without a native host
+
+Workspace > Chrome tasks supports public URL navigation, local readable-text capture and verified scrolling. Prepare a task, inspect its URL/action, then Run reviewed task. Jobs survive a service-worker restart as interrupted records and do not replay automatically. No native executable or cloud provider is involved. Supported URL/page restrictions apply; form values and hidden text are excluded. Tests: `npm run test:automation:chrome`; optional isolated extension test: `npm run test:automation:chrome:extension`. The latter remains unvalidated on this machine because its bundled Chromium executable could not launch under the current policy.

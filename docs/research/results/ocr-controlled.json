@@ -1,0 +1,235 @@
+{
+  "date": "2026-10-26T20:34:51.093Z",
+  "scope": "Controlled synthetic English text images, not live YouTube or competitor evaluation",
+  "browser": "156.0.8078.4",
+  "hardware": {
+    "cpu": "Intel(R) Core(TM) Ultra 7 256V",
+    "logicalCpus": 8,
+    "ramGiB": 16
+  },
+  "sampleSize": 11,
+  "tinyInputsSkipped": 2,
+  "exactMatchRate": 0.8181818181818182,
+  "meanCharacterErrorRate": 0.009665071770334929,
+  "externalRequests": [],
+  "results": [
+    {
+      "id": "slide-48",
+      "text": "React state remembers a value",
+      "font": 48,
+      "kind": "prose",
+      "actual": "React state remembers a value",
+      "confidence": 96,
+      "latencyMs": 889.3000000007451,
+      "exactMatch": true,
+      "characterErrorRate": 0,
+      "baseline": {
+        "text": "React state remembers a value",
+        "characterErrorRate": 0
+      },
+      "preprocessing": {
+        "method": "original",
+        "attempts": 1
+      }
+    },
+    {
+      "id": "slide-32",
+      "text": "Hooks must stay at the top level",
+      "font": 32,
+      "kind": "prose",
+      "actual": "Hooks must stay at the top level",
+      "confidence": 96,
+      "latencyMs": 227.90000000037253,
+      "exactMatch": true,
+      "characterErrorRate": 0,
+      "baseline": {
+        "text": "Hooks must stay at the top level",
+        "characterErrorRate": 0
+      },
+      "preprocessing": {
+        "method": "original",
+        "attempts": 1
+      }
+    },
+    {
+      "id": "command-44",
+      "text": "npm install react",
+      "font": 44,
+      "kind": "command",
+      "actual": "npm install react",
+      "confidence": 95,
+      "latencyMs": 170.69999999925494,
+      "exactMatch": true,
+      "characterErrorRate": 0,
+      "baseline": {
+        "text": "npm install react",
+        "characterErrorRate": 0
+      },
+      "preprocessing": {
+        "method": "original",
+        "attempts": 1
+      }
+    },
+    {
+      "id": "command-28",
+      "text": "npm run build",
+      "font": 28,
+      "kind": "command",
+      "actual": "npm run build",
+      "confidence": 94,
+      "latencyMs": 143.40000000037253,
+      "exactMatch": true,
+      "characterErrorRate": 0,
+      "baseline": {
+        "text": "npm run build",
+        "characterErrorRate": 0
+      },
+      "preprocessing": {
+        "method": "original",
+        "attempts": 1
+      }
+    },
+    {
+      "id": "code-40",
+      "text": "const count = 123;",
+      "font": 40,
+      "kind": "code",
+      "actual": "const count = 123;",
+      "confidence": 95,
+      "latencyMs": 174,
+      "exactMatch": true,
+      "characterErrorRate": 0,
+      "baseline": {
+        "text": "const count = 123;",
+        "characterErrorRate": 0
+      },
+      "preprocessing": {
+        "method": "original",
+        "attempts": 1
+      }
+    },
+    {
+      "id": "code-26",
+      "text": "const [count, setCount] = useState(0);",
+      "font": 26,
+      "kind": "code",
+      "actual": "const [count, setCount] = useState(®);",
+      "confidence": 81,
+      "latencyMs": 308.90000000037253,
+      "exactMatch": false,
+      "characterErrorRate": 0.02631578947368421,
+      "baseline": {
+        "text": "const [count, setCount] = useState(®);",
+        "characterErrorRate": 0.02631578947368421
+      },
+      "preprocessing": {
+        "method": "original",
+        "attempts": 1
+      }
+    },
+    {
+      "id": "code-20",
+      "text": "export function App() { return null; }",
+      "font": 20,
+      "kind": "code",
+      "actual": "export function App() { return null; }",
+      "confidence": 93,
+      "latencyMs": 327.40000000037253,
+      "exactMatch": true,
+      "characterErrorRate": 0,
+      "baseline": {
+        "text": "export function App() { return null; }",
+        "characterErrorRate": 0
+      },
+      "preprocessing": {
+        "method": "original",
+        "attempts": 1
+      }
+    },
+    {
+      "id": "low-contrast",
+      "text": "Clean up subscriptions",
+      "font": 36,
+      "kind": "prose",
+      "color": "#777777",
+      "background": "#bbbbbb",
+      "actual": "Clean up subscriptions",
+      "confidence": 96,
+      "latencyMs": 175.59999999962747,
+      "exactMatch": true,
+      "characterErrorRate": 0,
+      "baseline": {
+        "text": "Clean up subscriptions",
+        "characterErrorRate": 0
+      },
+      "preprocessing": {
+        "method": "original",
+        "attempts": 1
+      }
+    },
+    {
+      "id": "small-dark",
+      "text": "const total = count + 1;",
+      "font": 16,
+      "kind": "code",
+      "color": "#cccccc",
+      "background": "#202020",
+      "actual": "const total = count + 1;",
+      "confidence": 93,
+      "latencyMs": 275.69999999925494,
+      "exactMatch": true,
+      "characterErrorRate": 0,
+      "baseline": {
+        "text": "const total = count + 1;",
+        "characterErrorRate": 0
+      },
+      "preprocessing": {
+        "method": "original",
+        "attempts": 1
+      }
+    },
+    {
+      "id": "soft-low-contrast",
+      "text": "Check the original source",
+      "font": 16,
+      "kind": "prose",
+      "color": "#888888",
+      "background": "#aaaaaa",
+      "blur": 1.2,
+      "actual": "Check the onginal source",
+      "confidence": 86,
+      "latencyMs": 173.69999999925494,
+      "exactMatch": false,
+      "characterErrorRate": 0.08,
+      "baseline": {
+        "text": "Check the onginal source",
+        "characterErrorRate": 0.08
+      },
+      "preprocessing": {
+        "method": "original",
+        "attempts": 1
+      }
+    },
+    {
+      "id": "tiny-slide",
+      "text": "Review source code",
+      "font": 9,
+      "kind": "prose",
+      "actual": "Review source code",
+      "confidence": 60,
+      "latencyMs": 117,
+      "exactMatch": true,
+      "characterErrorRate": 0,
+      "baseline": {
+        "text": "Review source code",
+        "characterErrorRate": 0
+      },
+      "preprocessing": {
+        "method": "original",
+        "attempts": 2,
+        "originalConfidence": 60,
+        "candidateConfidence": 0
+      }
+    }
+  ]
+}

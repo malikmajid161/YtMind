@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readDrawerWidth, saveDrawerWidth } from "../src/drawer-preferences.js";
+import { readDrawerWidth, saveDrawerWidth } from "../shared/drawer-preferences.js";
 test("missing or invalidated runtime cannot break the drawer", async () => {
   for (const api of [
     {},

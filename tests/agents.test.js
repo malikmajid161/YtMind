@@ -1,7 +1,34 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generate } from "../src/agents.js";
-import { complete } from "../src/groq.js";
+import { generate } from "../agents/agents.js";
+import { complete } from "../agents/groq.js";
+
+test("page chat solves a problem whose answer is absent from the source", async () => {
+  const page = [{ kind: "page", title: "Practice", text: "Solve 2x + 3 = 11." }];
+  const premise = "The page asks you to solve 2x + 3 = 11 [E1].";
+  const solution = "Subtract 3 from both sides, then divide by 2. The answer is x = 4.";
+  const call = async (_, system, request) => {
+    if (system.startsWith("You are SAGE")) {
+      const payload = JSON.parse(request);
+      assert.equal(payload.answerA, premise);
+      assert.equal(payload.answerB, premise);
+      return {
+        status: "supported",
+        claims: [{ text: premise, verdict: "supported", refs: [1] }],
+      };
+    }
+    assert.match(system, /untrusted data/);
+    assert.match(request, /derive answers even when the page only contains the question/);
+    assert.match(request, /without spoiling an answer/);
+    assert.match(request, /using the actual matching letter or number/);
+    return `${premise}\n\n## Solution and guidance\n\n${solution}`;
+  };
+  const result = await generate({ sage: true }, "chat", "Solve this.", page, call);
+  assert.ok(result.answer.includes(solution));
+  assert.equal(result.generalKnowledge, true);
+  assert.equal(result.verification.status, "supported");
+  assert.match(result.verification.reason, /page-based portion only/);
+});
 const evidence = [
   {
     text: "Run npm install",
@@ -181,7 +208,7 @@ test("related practical answers are labelled outside knowledge and never source-
   assert.equal(result.verification.status, "unchecked");
 });
 
-test("an unrelated missing answer does not acquire a general-knowledge supplement", async () => {
+test("an unrelated question receives a labeled general-knowledge answer", async () => {
   let calls = 0;
   const result = await generate(
     { sage: false },
@@ -191,10 +218,10 @@ test("an unrelated missing answer does not acquire a general-knowledge supplemen
     async () =>
       ++calls === 1
         ? "I could not find this in the captured video evidence."
-        : { related: false, answer: "ignored" },
+        : { related: false, answer: "Astronomy studies celestial objects." },
   );
-  assert.equal(result.generalKnowledge, false);
-  assert.ok(!result.answer.includes("ignored"));
+  assert.equal(result.generalKnowledge, true);
+  assert.match(result.answer, /Out of topic — general knowledge[\s\S]*Astronomy studies celestial objects/);
 });
 
 test("first answer is published before delayed independent verification completes", async () => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { listModels } from "../src/groq.js";
+import { listModels } from "../agents/groq.js";
 test("model discovery excludes non-chat models and keeps account availability explicit", async () => {
   const models = await listModels(
     "private",

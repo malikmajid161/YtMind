@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { helperRequest } from "../src/helper-client.js";
+import { helperRequest } from "../shared/helper-client.js";
 test("helper proxy uses only fixed loopback endpoints and preserves audio bytes", async () => {
   let requested;
   const output = await helperRequest(

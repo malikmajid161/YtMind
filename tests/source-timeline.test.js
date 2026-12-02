@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sourceTimeline } from "../src/source-timeline.js";
+import { sourceTimeline } from "../shared/source-timeline.js";
 test("full timeline retains every speech moment and frame without a ten-moment cap", () => {
   const session = {
     id: "abcdefghijk",

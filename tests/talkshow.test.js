@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyzeDiscussion, validateDiscussion } from "../src/talkshow.js";
-import { batchEvidence } from "../src/core.js";
-import { youtubeVideoId } from "../src/source.js";
+import { analyzeDiscussion, validateDiscussion } from "../agents/talkshow.js";
+import { batchEvidence } from "../shared/core.js";
+import { youtubeVideoId } from "../shared/source.js";
 const evidence = [
   {
     kind: "caption",

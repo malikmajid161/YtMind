@@ -1,8 +1,8 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Store } from "../src/db.js";
-import { TTL } from "../src/core.js";
+import { Store } from "../shared/db.js";
+import { TTL } from "../shared/core.js";
 const fresh = () => new Store("test-" + crypto.randomUUID());
 test("per-video TTL removes ephemeral frames but preserves pinned sources and graph", async () => {
   const db = fresh();

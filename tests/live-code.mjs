@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
-import { previewServer } from "../scripts/preview.mjs";
-import { defaults } from "../src/core.js";
+import { previewServer } from "../shared/tooling/preview.mjs";
+import { defaults } from "../shared/core.js";
 import assert from "node:assert/strict";
 const key = (await readFile(".env.local", "utf8"))
   .match(/^GROQ_API_KEY=(.+)$/m)?.[1]
@@ -74,7 +74,7 @@ try {
   throw e;
 } finally {
   await writeFile(
-    "research/results/live-code.json",
+    "docs/research/results/live-code.json",
     JSON.stringify(report, null, 2),
   );
   await browser.close();

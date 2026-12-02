@@ -1,5 +1,5 @@
 import { chromium } from "@playwright/test";
-import { previewServer } from "../scripts/preview.mjs";
+import { previewServer } from "../shared/tooling/preview.mjs";
 import { writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 const server = await previewServer(4178),
@@ -62,7 +62,7 @@ try {
   throw e;
 } finally {
   await writeFile(
-    "research/results/urdu-ocr.json",
+    "docs/research/results/urdu-ocr.json",
     JSON.stringify(report, null, 2),
   );
   await browser.close();

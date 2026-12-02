@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { needsEnglish, ensureEnglish } from "../src/english.js";
+import { needsEnglish, ensureEnglish } from "../agents/english.js";
 
 test("English prose with Hindi quotes is translated while evidence markers remain", async () => {
   const original = "Bring devices: जाओ लैपटॉप लेकर आओ. [E2]";

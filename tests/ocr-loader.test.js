@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { wrapBrowserCore } from "../scripts/ocr-loader.mjs";
+import { wrapBrowserCore } from "../shared/tooling/ocr-loader.mjs";
 test("only known skipped-line OCR messages are informational; aborts remain warnings", () => {
   const info = [],
     warnings = [];

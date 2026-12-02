@@ -125,7 +125,7 @@ try {
   throw e;
 } finally {
   await writeFile(
-    "research/results/native-audio-smoke.json",
+    "docs/research/results/native-audio-smoke.json",
     JSON.stringify(report, null, 2),
   );
   await context.close();

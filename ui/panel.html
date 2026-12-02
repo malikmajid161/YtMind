@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>YTMind · Learning workspace</title>
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#notes" aria-label="YTMind home"
+        ><span class="brand-icon">✳</span>ytmind</a
+      >
+      <div class="topbar-controls">
+        <button
+          class="workspace-launcher"
+          id="workspace-open"
+          type="button"
+          aria-haspopup="dialog"
+        >
+          Workspace
+        </button>
+        <button
+          class="history-chip"
+          id="history-status-toggle"
+          aria-label="History on — pause reading history"
+        >
+          History on</button
+        ><button class="icon-button" id="settings-open" aria-label="Settings" title="Settings">
+          ⚙
+        </button>
+      </div>
+    </header>
+    <div id="preview-label" hidden>
+      DESIGN PREVIEW · sample data · no API calls
+    </div>
+    <main>
+      <section id="connect-source" hidden>
+        <form id="source-form">
+          <label class="eyebrow" for="source-url">CONNECT A VIDEO</label
+          ><input
+            id="source-url"
+            type="url"
+            placeholder="Paste a YouTube video URL"
+            required
+          /><label class="sr-only" for="source-title">Video title</label
+          ><input
+            id="source-title"
+            placeholder="Give this source a title (optional)"
+            maxlength="300"
+          /><button class="primary" type="submit">
+            Open learning workspace<span>↗</span>
+          </button>
+          <label
+            >Audio language<select id="link-audio-language">
+              <option value="">Auto-detect</option>
+              <option value="en">English</option>
+              <option value="ur">Urdu</option>
+            </select></label
+          >
+          <label class="toggle"
+            ><input id="link-auto-ingest" type="checkbox" checked /><span
+              >Fetch audio and generate notes automatically<small
+                >Sends this video's audio and transcript to Groq. Requires the
+                local media helper.</small
+              ></span
+            ></label
+          >
+        </form>
+        <p class="muted">
+          Paste a transcript or upload readable frames. Automatic YouTube
+          capture is available in the extension.
+        </p>
+      </section>
+      <section class="video-card" aria-label="Current video">
+        <div class="video-top">
+          <span class="video-symbol">▶</span>
+          <div>
+            <div class="eyebrow" id="current-source-label">NOW LEARNING</div>
+            <h2 id="video-title">Open a YouTube video</h2>
+          </div>
+          <button
+            id="pin"
+            class="icon-button"
+            aria-label="Select video for research"
+            title="Select this video for research"
+          >
+            ◇
+          </button>
+        </div>
+        <div class="video-meta">
+          <span id="source-status">Open a YouTube video to begin</span
+          ><span id="retention">Nothing to set up</span>
+        </div>
+      </section>
+      <nav class="tabs" aria-label="Workspace">
+        <button id="intelligence-open" type="button">Intelligence</button>
+        <button data-tab="home" hidden>Overview</button
+        ><button data-tab="notes" class="active">Notes</button
+        ><button data-tab="chat">Ask</button
+        ><button data-tab="actions">Actions</button
+        ><button data-tab="graph">Graph</button
+        ><button data-tab="vera">Frames</button
+        ><button data-tab="library">Library</button
+        ><button data-tab="lab">Lab</button>
+      </nav>
+      <div id="notice" role="status" hidden></div>
+      <section id="workspace" aria-live="polite"></section>
+      <section id="intelligence-panel" hidden aria-label="Video intelligence"><button id="intelligence-back" class="secondary" type="button">← Study tools</button><iframe id="intelligence-frame" title="AI Assistant, Video Intelligence and Live Summary"></iframe></section>
+      <footer>
+        <span class="dot"></span> Stored on your device
+      </footer>
+    </main>
+    <dialog id="settings-dialog">
+      <div class="dialog-header">
+        <div>
+          <div class="eyebrow">MAKE YOURSELF AT HOME</div>
+          <h2>Your workspace settings</h2>
+        </div>
+        <button
+          id="settings-close"
+          class="icon-button"
+          aria-label="Close settings"
+        >
+          ×
+        </button>
+      </div>
+      <div class="onboarding">
+        <b>01 Connect</b><span>02 Open a video</span
+        ><span>03 Create & save</span>
+      </div>
+      <p class="muted">
+        OCR runs locally. Cloud generation sends selected source text to Groq
+        using your key. Optional object identification sends selected frames
+        when you enable it.
+      </p>
+      <form id="settings-form">
+        <label
+          >Groq API key<input
+            id="api-key"
+            type="password"
+            autocomplete="off"
+            placeholder="gsk_…"
+          /><small
+            >Saved locally in this browser.
+            <a
+              href="https://console.groq.com/keys"
+              target="_blank"
+              rel="noreferrer"
+              >Get a key ↗</a
+            ></small
+          ></label
+        >
+        <button type="button" class="secondary" id="check-connection">
+          Check connection & available models
+        </button>
+        <p id="connection-status" class="muted" role="status"></p>
+        <datalist id="available-models"></datalist>
+        <label
+          >Generation model<input id="model" list="available-models" required
+        /></label>
+        <label
+          >SAGE comparison model<input
+            id="verifier-model"
+            list="available-models"
+            required
+        /></label>
+        <label
+          >Capture interval (seconds)<input
+            id="interval"
+            type="number"
+            min="3"
+            max="60"
+            required
+        /></label>
+        <label
+          >Local processing profile<select id="profile">
+            <option value="performance">
+              Performance (1600px)
+            </option>
+            <option value="balanced">
+              Balanced (960px)
+            </option></select
+          ><small
+            >Performance uses two OCR workers. Balanced uses one worker to
+            reduce local processing.</small
+          ></label
+        >
+        <label
+          >Frame text language<select id="ocr-language">
+            <option value="eng">English</option>
+            <option value="urd">Urdu</option>
+            <option value="eng+urd">English + Urdu</option></select
+          ><small
+            >Language models run locally. Decorative Urdu lettering may require
+            manual correction.</small
+          ></label
+        >
+        <label
+          >Live audio language<select id="live-audio-language">
+            <option value="">Auto-detect</option>
+            <option value="en">English</option>
+            <option value="ur">Urdu</option></select
+          ><small
+            >When captions are missing, indexing sends tab audio to Groq in
+            short sections.</small
+          ></label
+        >
+        <label class="toggle"
+          ><input id="deep" type="checkbox" /><span
+            >Process every section for notes & actions<small
+              >Deep mode saves progress section by section. More sections use
+              more API requests. Disable for a sampled overview.</small
+            ></span
+          ></label
+        >
+        <label class="toggle"
+          ><input id="sage" type="checkbox" /><span
+            >Check source support with SAGE<small
+              >Uses up to 3 API requests per section or answer.</small
+            ></span
+          ></label
+        >
+        <label class="toggle"
+          ><input id="auto-notes" type="checkbox" /><span
+            >Generate notes automatically while learning<small
+              >Sends sampled source text to Groq automatically.</small
+            ></span
+          ></label
+        >
+        <label class="toggle"
+          ><input id="auto-code" type="checkbox" /><span
+            >Extract code files from new screen text automatically<small
+              >Sends code-like OCR text to Groq and saves source-matched file
+              candidates in the workspace.</small
+            ></span
+          ></label
+        >
+        <button class="primary" type="submit">
+          Save settings <span>↗</span>
+        </button>
+      </form>
+      <div class="danger-zone">
+        <p>
+          Unpinned video evidence expires after 24 hours. Pinned videos and
+          saved graph evidence remain until cleared.
+        </p>
+        <button id="clear-data" class="danger">Clear all learning data</button
+        ><button id="remove-key" class="text-button">Remove API key</button>
+      </div>
+    </dialog>
+    <dialog id="source-dialog" aria-labelledby="source-dialog-title">
+      <h2 id="source-dialog-title">Review your source</h2>
+      <p class="muted" id="source-progress" role="status"></p>
+      <p class="muted">
+        Audio is sent to Groq only when you choose Transcribe. Speech
+        recognition can mishear code and commands; review the text before
+        saving. Import replaces this video's transcript.
+      </p>
+      <label
+        >Video start time (seconds)<input
+          id="audio-offset"
+          type="number"
+          min="0"
+          max="604800"
+          value="0"
+      /></label>
+      <label
+        >Audio language<select id="audio-language">
+          <option value="">Auto-detect</option>
+          <option value="en">English</option>
+          <option value="ur">Urdu</option>
+        </select></label
+      >
+      <p class="muted">
+        For kalam, naat and music, melodic delivery can cause missing or
+        invented words. Static artwork is visual context, not proof of what was
+        sung.
+      </p>
+      <div class="source-controls">
+        <button id="stop-recording" class="secondary" hidden>
+          Stop recording</button
+        ><button id="transcribe-audio" class="primary" hidden>
+          Transcribe audio
+        </button>
+      </div>
+      <label for="review-source">Transcript with timestamps</label>
+      <textarea
+        id="review-source"
+        dir="auto"
+        maxlength="180000"
+        rows="12"
+        placeholder="0:00 Your source text…"
+      ></textarea>
+      <div class="source-controls">
+        <button id="save-reviewed-source" class="primary" disabled>
+          Save reviewed transcript</button
+        ><button id="source-dialog-close" class="secondary">Cancel</button>
+      </div>
+    </dialog>
+    <script type="module" src="panel.js"></script>
+  </body>
+</html>

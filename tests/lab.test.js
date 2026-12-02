@@ -6,7 +6,7 @@ import {
   validateComparisons,
   validatePreflight,
   analyzeLab,
-} from "../src/lab.js";
+} from "../agents/lab.js";
 const all = [
   {
     id: "a",

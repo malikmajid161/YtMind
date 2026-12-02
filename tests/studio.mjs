@@ -85,7 +85,7 @@ export async function testStudio(browser, port = 4174) {
         });
       else if (
         !body.response_format &&
-        /TASK: Create (?:a self-test|a revision deck)/.test(
+        /^(?:TASK: |\{"task":")Create (?:a self-test|a revision deck)/.test(
           body.messages[1].content,
         )
       )
@@ -319,7 +319,7 @@ export async function testStudio(browser, port = 4174) {
     await page.waitForFunction(
       () =>
         document
-          .querySelector(".frame-body p")
+          .querySelector(".frame-ocr-text")
           ?.textContent.includes("Node.js 22"),
       null,
       { timeout: 30000 },
@@ -458,7 +458,7 @@ export async function testStudio(browser, port = 4174) {
     await page.locator('[data-tab="library"]').click();
     await page.locator("#batch-start").click();
     await page.waitForFunction(() =>
-      document.querySelector(".batch-card")?.textContent.includes("complete"),
+      document.querySelector("#batch-start")?.closest(".batch-card")?.textContent.includes("complete"),
     );
     const zipReady = page.waitForEvent("download");
     await page.locator("#batch-export").click();

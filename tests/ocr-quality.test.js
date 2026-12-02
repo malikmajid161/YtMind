@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessOCR } from "../src/ocr-quality.js";
+import { assessOCR } from "../cv/ocr-quality.js";
 test("readable caption line is retained while low-confidence image fragments remain raw-only", () => {
   const caption = "Forehead be mine, doorstep be yours, O Allah's Prophet";
   const result = assessOCR({

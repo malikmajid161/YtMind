@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
-import { defaults } from "../src/core.js";
+import { defaults } from "../shared/core.js";
 const key = (await readFile(".env.local", "utf8"))
   .match(/^GROQ_API_KEY=(.+)$/m)?.[1]
   ?.trim();
@@ -61,8 +61,8 @@ try {
 } finally {
   await writeFile(
     videoId === "Uinx1py7Jsg"
-      ? "research/results/live-link.json"
-      : `research/results/live-link-${videoId}.json`,
+      ? "docs/research/results/live-link.json"
+      : `docs/research/results/live-link-${videoId}.json`,
     JSON.stringify(report, null, 2),
   );
   await browser.close();

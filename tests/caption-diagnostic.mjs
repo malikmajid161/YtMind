@@ -135,7 +135,7 @@ try {
       "ytd-transcript-segment-renderer, transcript-segment-view-model",
     ).length,
   }));
-  const source = await readFile("src/transcript.js", "utf8");
+  const source = await readFile("shared/transcript.js", "utf8");
   await page.addScriptTag({
     content:
       source.replace("export class", "class") +
@@ -158,7 +158,7 @@ try {
   });
 } finally {
   await writeFile(
-    "research/results/caption-debug.json",
+    "docs/research/results/caption-debug.json",
     JSON.stringify(report, null, 2),
   );
   await browser.close();

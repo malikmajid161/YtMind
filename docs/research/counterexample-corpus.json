@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "scope": "Frozen synthetic pure-Python benchmark. Not real tutorial extraction or participant evidence.",
+  "seeds": [7, 19, 42],
+  "budget": 24,
+  "programs": [
+    {
+      "id": "sort-control",
+      "oracle": "sorted",
+      "faulty": false,
+      "code": "def solve(xs):\n    return sorted(xs)\n"
+    },
+    {
+      "id": "sort-noop",
+      "oracle": "sorted",
+      "faulty": true,
+      "code": "def solve(xs):\n    return xs\n"
+    },
+    {
+      "id": "sort-drop-last",
+      "oracle": "sorted",
+      "faulty": true,
+      "code": "def solve(xs):\n    return sorted(xs[:-1])\n"
+    },
+    {
+      "id": "sort-deduplicate",
+      "oracle": "sorted",
+      "faulty": true,
+      "code": "def solve(xs):\n    return sorted(set(xs))\n"
+    },
+    {
+      "id": "sort-absolute",
+      "oracle": "sorted",
+      "faulty": true,
+      "code": "def solve(xs):\n    return sorted(abs(x) for x in xs)\n"
+    },
+    {
+      "id": "sort-positive-only",
+      "oracle": "sorted",
+      "faulty": true,
+      "code": "def solve(xs):\n    return sorted(x for x in xs if x >= 0)\n"
+    },
+    {
+      "id": "sum-control",
+      "oracle": "sum",
+      "faulty": false,
+      "code": "def solve(xs):\n    return sum(xs)\n"
+    },
+    {
+      "id": "sum-skip-first",
+      "oracle": "sum",
+      "faulty": true,
+      "code": "def solve(xs):\n    return sum(xs[1:])\n"
+    },
+    {
+      "id": "sum-absolute",
+      "oracle": "sum",
+      "faulty": true,
+      "code": "def solve(xs):\n    return sum(abs(x) for x in xs)\n"
+    },
+    {
+      "id": "reverse-control",
+      "oracle": "reversed",
+      "faulty": false,
+      "code": "def solve(xs):\n    return list(reversed(xs))\n"
+    },
+    {
+      "id": "reverse-noop",
+      "oracle": "reversed",
+      "faulty": true,
+      "code": "def solve(xs):\n    return xs\n"
+    },
+    {
+      "id": "identity-control",
+      "oracle": "identity",
+      "faulty": false,
+      "code": "def solve(xs):\n    return xs\n"
+    }
+  ]
+}

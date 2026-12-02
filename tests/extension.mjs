@@ -56,6 +56,9 @@ try {
         throw e;
       }));
   const extensionId = new URL(worker.url()).host;
+  const extensionVersion = await worker.evaluate(
+    () => chrome.runtime.getManifest().version,
+  );
   assert.equal(
     (await worker.evaluate(() => chrome.sidePanel.getPanelBehavior()))
       .openPanelOnActionClick,
@@ -127,7 +130,7 @@ try {
   });
   await expect(watch.locator("#ytmind-launch")).toHaveAttribute(
     "data-ytmind-version",
-    "3.0.26",
+    extensionVersion,
     { timeout: 5000 },
   );
   assert.ok(

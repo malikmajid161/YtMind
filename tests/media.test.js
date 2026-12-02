@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { previewServer } from "../scripts/preview.mjs";
+import { previewServer } from "../shared/tooling/preview.mjs";
 test("local media endpoint rejects foreign origins, arbitrary targets and oversized requests", async () => {
   const server = await previewServer(0),
     url = `http://127.0.0.1:${server.address().port}/api/media`;

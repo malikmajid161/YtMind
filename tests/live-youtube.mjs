@@ -2,7 +2,7 @@ import { access, writeFile } from "node:fs/promises";
 export async function probeYouTube(context, panel, send) {
   try {
     await access(".env.local");
-    await access("research/results/youtube-live.json");
+    await access("docs/research/results/youtube-live.json");
     return;
   } catch {}
   try {
@@ -142,7 +142,7 @@ export async function probeYouTube(context, panel, send) {
     report.error = e.message.slice(0, 1000);
   } finally {
     await writeFile(
-      "research/results/youtube-live.json",
+      "docs/research/results/youtube-live.json",
       JSON.stringify(report, null, 2),
     );
     await page?.close();

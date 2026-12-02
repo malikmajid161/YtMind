@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { defaults } from "../src/core.js";
+import { defaults } from "../shared/core.js";
 export async function testLiveStudio(browser, port = 4174) {
   let env;
   try {
@@ -11,7 +11,7 @@ export async function testLiveStudio(browser, port = 4174) {
   if (!key) return;
   // Run once per explicitly configured local workspace; CI never receives this key.
   try {
-    await readFile("research/results/live-studio.json");
+    await readFile("docs/research/results/live-studio.json");
     return;
   } catch {}
   const context = await browser.newContext({
@@ -150,7 +150,7 @@ export async function testLiveStudio(browser, port = 4174) {
     );
   } finally {
     await writeFile(
-      "research/results/live-studio.json",
+      "docs/research/results/live-studio.json",
       JSON.stringify(
         {
           date: new Date().toISOString(),

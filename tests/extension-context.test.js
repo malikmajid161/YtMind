@@ -3,7 +3,47 @@ import assert from "node:assert/strict";
 import {
   extensionAvailable,
   contextMessage,
-} from "../src/extension-context.js";
+  listenToExtension,
+} from "../extension/extension-context.js";
+test("reading listener safely handles absent APIs, reload races, and cleanup", () => {
+  const lifetime = new AbortController();
+  const listener = () => {};
+  assert.equal(listenToExtension(listener, lifetime.signal, {}), false);
+  assert.equal(
+    listenToExtension(listener, lifetime.signal, {
+      runtime: { id: "test", getManifest: () => ({}) },
+    }),
+    false,
+  );
+  const runtime = {
+    id: "test",
+    getManifest: () => ({}),
+    onMessage: {
+      addListener() {
+        throw Error("Extension context invalidated");
+      },
+    },
+  };
+  assert.equal(
+    listenToExtension(listener, lifetime.signal, { runtime }),
+    false,
+  );
+  let removed = false;
+  runtime.onMessage = {
+    addListener(value) {
+      assert.equal(value, listener);
+    },
+    removeListener(value) {
+      assert.equal(value, listener);
+      removed = true;
+    },
+  };
+  const api = { runtime };
+  assert.equal(listenToExtension(listener, lifetime.signal, api), true);
+  api.runtime = undefined;
+  assert.doesNotThrow(() => lifetime.abort());
+  assert.equal(removed, true);
+});
 test("extension lifecycle detects missing and invalidated APIs without throwing", () => {
   assert.equal(extensionAvailable({}), false);
   assert.equal(

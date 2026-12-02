@@ -4,13 +4,19 @@ import assert from "node:assert/strict";
 const saved = {};
 let panelBehavior;
 let liveTabUrl;
+let messageListener;
+let openedPanel;
 const event = { addListener() {} };
 globalThis.chrome = {
   tabs: { get: async () => ({ url: liveTabUrl }) },
   runtime: {
     id: "test-extension",
     getURL: (p) => "chrome-extension://test-extension/" + p,
-    onMessage: event,
+    onMessage: {
+      addListener(listener) {
+        messageListener = listener;
+      },
+    },
     onInstalled: event,
     onStartup: event,
     sendMessage: async () => {},
@@ -26,13 +32,33 @@ globalThis.chrome = {
     setPanelBehavior: async (value) => {
       panelBehavior = value;
     },
-    open: async () => {},
+    open: async (options) => {
+      openedPanel = options;
+    },
   },
   alarms: { create() {}, onAlarm: event },
 };
-const { dispatch } = await import("../src/background.js");
-test("toolbar delegates panel opening to Chrome even before source capture", () => {
+const { dispatch } = await import("../extension/background.js");
+test("toolbar opens the side panel", () => {
   assert.deepEqual(panelBehavior, { openPanelOnActionClick: true });
+});
+test("a website launcher opens the native panel directly from its click message", async () => {
+  const response = new Promise((resolve) => {
+    assert.equal(
+      messageListener(
+        { type: "OPEN" },
+        {
+          id: "test-extension",
+          url: "https://example.com/article",
+          tab: { id: 5, windowId: 8 },
+        },
+        resolve,
+      ),
+      true,
+    );
+    assert.deepEqual(openedPanel, { windowId: 8 });
+  });
+  assert.deepEqual(await response, { ok: true });
 });
 const trusted = {
   id: "test-extension",

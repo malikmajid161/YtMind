@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { audioCommand } from "../src/capture-audio.js";
+import { audioCommand } from "../extension/capture-audio.js";
 function fixture(active = false) {
   const states = [];
   const service = {

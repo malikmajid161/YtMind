@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseTranscript } from "../src/source.js";
-import { transcribeAudio } from "../src/audio.js";
+import { parseTranscript } from "../shared/source.js";
+import { transcribeAudio } from "../shared/audio.js";
 test("subtitle imports preserve precise timestamps and omit metadata", () => {
   assert.deepEqual(
     parseTranscript(
@@ -78,7 +78,7 @@ test("failed audio upload does not return fabricated source and hides provider e
 });
 
 test("YouTube watch, short, live and shared URLs resolve while hostile hosts are rejected", async () => {
-  const { youtubeVideoId } = await import("../src/source.js");
+  const { youtubeVideoId } = await import("../shared/source.js");
   for (const url of [
     "https://youtu.be/Uinx1py7Jsg?t=10",
     "https://www.youtube.com/watch?v=Uinx1py7Jsg",

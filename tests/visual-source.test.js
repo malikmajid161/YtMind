@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hasVisualSource } from "../src/visual-source.js";
-import { createShortsFollower } from "../src/shorts-follow.js";
+import { hasVisualSource } from "../cv/visual-source.js";
+import { createShortsFollower } from "../shared/shorts-follow.js";
 test("silent slide instructions and code qualify while garbled fragments do not", () => {
   assert.equal(
     hasVisualSource([{ ocrText: "Install Python using the setup wizard" }]),

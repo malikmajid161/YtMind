@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createShortsFollower } from "../src/shorts-follow.js";
+import { createShortsFollower } from "../shared/shorts-follow.js";
 test("captionless Shorts automatically ingest once after settling, with notes preference preserved", async () => {
   let time = 0;
   const calls = [];
