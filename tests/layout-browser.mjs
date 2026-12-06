@@ -57,7 +57,7 @@ async function check(label) {
 try {
   await mkdir("artifacts", { recursive: true });
   await page.goto("http://127.0.0.1:4176/panel.html?preview");
-  await page.getByText("YOUR STUDY NOTES", { exact: true }).waitFor();
+  await page.getByText("YOUR SUMMARY", { exact: true }).waitFor();
   for (const width of [320, 360, 400, 460, 600, 900]) {
     await page.setViewportSize({ width, height: 900 });
     for (const tab of [

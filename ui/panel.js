@@ -1,5 +1,7 @@
+import { LOCAL_GROQ } from "../shared/groq-transport.js";
 import { installChromeAutomation } from './chrome-automation-ui.js';
 import { installWorkspaceHub } from "./workspace-hub.js";
+import { stackAnswerTables } from "./answer-table.js";
 import { openCounterexampleLab } from "./counterexample-ui.js";
 import { installPrivacyControls } from "./privacy-ui.js";
 import { installBrowserAgent } from "./browser-agent-ui.js";
@@ -228,6 +230,8 @@ async function refresh(force = false) {
           videoPosition = Math.max(0, Number(info.currentTime) || 0);
           tabId = t.id;
           capture = !!info.capturing;
+          if (videoId && !$("#intelligence-panel").hidden)
+            setIntelligenceSource(tabId, videoId);
         } catch {
           videoId = null;
           tabId = null;
@@ -237,6 +241,10 @@ async function refresh(force = false) {
       }
     }
     const s = session();
+    if (!studioMode && !preview && workspaceMode === "video" && tabId && videoId &&
+        state.settings.autoNotes && state.settings.privacy?.cloud !== false &&
+        state.settings.privacy?.youtube !== false && s?.transcript?.length)
+      setIntelligenceSource(tabId, videoId);
     $("#video-title").textContent =
       s?.title ||
       (workspaceMode === "reading"
@@ -328,9 +336,9 @@ const headings = {
     "Return to a page, explore an idea, or find something you saved.",
   ],
   notes: [
-    "A little clarity, saved.",
-    "STUDY NOTES",
-    "Turn what you watched into something you can return to.",
+    "Video summary",
+    "KEY IDEAS",
+    "Review the main points with links to their moments in the video.",
   ],
   chat: [
     "Follow your curiosity.",
@@ -370,7 +378,7 @@ const readingSource = () => workspaceMode === "reading";
 const automaticActions = new Set();
 function prepareActions() {
   const source = session();
-  if (active !== "actions" || !source || requestBusy || preview || document.hidden) return;
+  if (!readingSource() || active !== "actions" || !source || requestBusy || preview || document.hidden) return;
   if (source.outputs?.some(output => output.mode === "actions")) return;
   if (state.settings.privacy?.cloud === false || state.settings.hasApiKey === false) return;
   if (!source.transcript?.some(segment => segment.text?.trim()) && !hasVisualSource(frames)) return;
@@ -383,6 +391,21 @@ function prepareActions() {
     else automaticActions.delete(key);
   });
 }
+function studyPreview(source, mode) {
+  const rows = source?.transcript?.filter((row) => row.text?.trim()) || [];
+  if (!rows.length || readingSource()) return "";
+  const actions = mode === "actions";
+  const selected = actions
+    ? rows.filter((row) => /^(?:first |next |then |open |click |select |install |run |پہلے |اس کے بعد )/i.test(row.text.trim())).slice(0, 5)
+    : rows.filter((_, index) => index % Math.ceil(rows.length / 5) === 0).slice(0, 5);
+  const heading = actions ? "Possible action steps" : "Caption overview";
+  const detail = actions
+    ? "These are lines that may contain instructions. The full Action Plan checks their context."
+    : "Saved caption excerpts are available while the full summary is prepared.";
+  return `<article class="result"><h3>${heading}</h3><p>${detail}</p>${selected.length
+    ? `<ul>${selected.map((row) => `<li dir="auto">${esc(displayVideoText(row.text))}</li>`).join("")}</ul>`
+    : "<p>No clear instructions were found in the saved captions.</p>"}</article>`;
+}
 function render() {
   const oldAskForm = $("#ask-form");
   if (oldAskForm)
@@ -391,11 +414,10 @@ function render() {
       oldAskForm.querySelector("#question").value,
     );
   for (const b of document.querySelectorAll("[data-tab]")) {
-    const selected = b.dataset.tab === active;
+    const selected = b.dataset.tab === active && $("#intelligence-panel").hidden;
     b.classList.toggle("active", selected);
     if (selected) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
-    b.setAttribute("aria-current", b.dataset.tab === active ? "page" : "false");
   }
   document.body.dataset.context = workspaceMode;
   const reading = workspaceMode === "reading";
@@ -403,8 +425,6 @@ function render() {
     tab.hidden = reading
       ? ["vera", "lab"].includes(tab.dataset.tab)
       : tab.dataset.tab === "home";
-    if (tab.dataset.tab === "notes")
-      tab.textContent = reading ? "Summary" : "Notes";
   }
   $("#pin").hidden = reading;
   $("#current-source-label").textContent = reading
@@ -459,7 +479,7 @@ function render() {
       '<p class="muted">The pages you read will appear here automatically.</p>'
     }`;
   } else if (["notes", "actions"].includes(active)) {
-    html += `<button class="primary" data-generate="${active}" ${!s || requestBusy ? "disabled" : ""}>${active === "notes" ? (reading ? "Summarize this page" : "Generate study notes") : (requestBusy ? "Preparing action steps…" : s?.outputs?.some(output => output.mode === "actions") ? "Update action steps" : "Prepare action steps")}<span>↗</span></button>`;
+    html += `<button class="primary" data-generate="${active}" ${!s || requestBusy ? "disabled" : ""}>${active === "notes" ? (reading ? "Summarize this page" : "Generate video summary") : (requestBusy ? "Preparing action plan…" : s?.outputs?.some(output => output.mode === "actions") ? "Update action plan" : "Create action plan")}<span>↗</span></button>`;
     if (active === "notes")
       html += `<button class="secondary" data-generate="speaking" ${!s || requestBusy ? "disabled" : ""}>Generate speaking notes</button>`;
     if (active === "notes")
@@ -488,7 +508,7 @@ function render() {
       html += `<button class="text-button" data-resume="${esc(output.jobId)}" data-mode="${output.mode}">Continue remaining sections (${output.completedParts || output.batchIndex + 1}/${output.totalBatches} done)</button>`;
     html += output
       ? coverageHTML(output) + outputHTML(output)
-      : empty(
+      : studyPreview(s, active) || empty(
           active === "notes" ? "✎" : "↗",
           active === "notes"
             ? (s ? "Your next idea lives here." : "Open a YouTube video")
@@ -706,6 +726,7 @@ function coverageHTML(o) {
   if (o.coverage.selected >= o.coverage.total && (!o.totalBatches || (o.completedParts || o.batchIndex + 1) >= o.totalBatches)) return "";
   return `<p class="coverage">${o.totalBatches ? "Deep mode" : "Selected context"} · ${o.coverage.selected} of ${o.coverage.total} source chunks processed${o.totalBatches ? ` · ${o.completedParts || o.batchIndex + 1}/${o.totalBatches} sections saved` : ""}${o.coverage.selected < o.coverage.total ? " · This output does not cover the entire source." : ""}</p>`;
 }
+const displayVideoText = (text) => String(text).replace(/〔اصل متن〕|[\u0900-\u097f]+(?:[ \t]+[\u0900-\u097f]+)*/g, "[English wording unavailable]");
 function markdown(text, evidence = []) {
   let safe = DOMPurify.sanitize(marked.parse(String(text)), {
     FORBID_TAGS: ["img", "style", "iframe", "form", "input", "button"],
@@ -725,34 +746,27 @@ function markdown(text, evidence = []) {
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const n of nodes) {
     if (n.parentElement.closest("pre,code,a")) continue;
-    const parts = n.textContent.split(/(\[E\d+\])/g);
-    if (parts.length === 1) continue;
+    const text = readingSource() ? n.textContent : displayVideoText(n.textContent);
+    const parts = text.split(/(\[E\d+\])/g);
+    if (parts.length === 1) {
+      n.textContent = text;
+      continue;
+    }
     const frag = document.createDocumentFragment();
     for (const p of parts) {
       const match = p.match(/^\[E(\d+)\]$/),
         source = match && evidence[Number(match[1]) - 1];
       if (source) {
-        if (source.kind === "page") {
-          const a = document.createElement("a");
-          a.className = "citation";
-          a.textContent = `Page · E${Number(match[1])}`;
-          a.href = sourceURL(source);
-          a.target = "_blank";
-          a.rel = "noreferrer noopener";
-          frag.append(a);
-          continue;
-        }
-        const b = document.createElement("button");
+        const b = document.createElement("span");
         b.className = "citation";
-        b.textContent = `${time(source.startTime)} ↗`;
-        b.dataset.seek = source.startTime;
-        b.dataset.video = source.videoId;
-        b.title = `${source.title} · ${source.kind}`;
+        b.textContent = displayVideoText(source.title || (source.kind === "page" ? "Saved page" : "Video captions"));
+        b.title = b.textContent;
         frag.append(b);
       } else frag.append(document.createTextNode(p));
     }
     n.replaceWith(frag);
   }
+  stackAnswerTables(wrapper);
   return wrapper.innerHTML;
 }
 const badgeLabels = {
@@ -772,7 +786,7 @@ function outputHTML(o) {
     : videoAsk && ["uncertain", "conflicting"].includes(v.status)
       ? "This may not be from the video"
       : badgeLabels[v.status] || "Unchecked";
-  return `<article class="result" data-output="${esc(o.id)}"><div class="result-head"><span class="eyebrow">${o.mode === "quiz" ? "YOUR PRACTICE QUIZ" : o.mode === "flashcards" ? "YOUR FLASHCARDS" : o.mode === "talkshow" ? "VIDEO ANALYSIS" : o.mode === "speaking" ? "YOUR SPEAKING NOTES" : o.mode === "notes" ? "YOUR STUDY NOTES" : o.mode === "actions" ? "YOUR ACTION PLAN" : o.generalKnowledge ? "SOURCE + GENERAL KNOWLEDGE" : "FROM YOUR SOURCES"}</span><span class="badge ${esc(v.status)}">${o.processing ? "Checking support…" : o.generalKnowledge ? "Includes general knowledge" : esc(badge)}</span></div><h3 class="result-source-title">${esc(o.mode === "research" ? "Multi-video research" : o.evidence[0]?.title || "Source notes")}</h3><div class="markdown" dir="auto">${markdown(o.answer, o.evidence)}</div><div class="sources"><div class="eyebrow">SOURCES · ${o.evidence.length}</div>${o.evidence
+  return `<article class="result" data-output="${esc(o.id)}"><div class="result-head"><span class="eyebrow">${o.mode === "quiz" ? "YOUR PRACTICE QUIZ" : o.mode === "flashcards" ? "YOUR FLASHCARDS" : o.mode === "talkshow" ? "VIDEO ANALYSIS" : o.mode === "speaking" ? "YOUR SPEAKING NOTES" : o.mode === "notes" ? "YOUR SUMMARY" : o.mode === "actions" ? "YOUR ACTION PLAN" : o.generalKnowledge ? "SOURCE + GENERAL KNOWLEDGE" : "FROM YOUR SOURCES"}</span><span class="badge ${esc(v.status)}">${o.processing ? "Checking support…" : o.generalKnowledge ? "Includes general knowledge" : esc(badge)}</span></div><h3 class="result-source-title">${esc(o.mode === "research" ? "Multi-video research" : o.evidence[0]?.title || "Source notes")}</h3><div class="markdown" dir="auto">${markdown(o.answer, o.evidence)}</div><div class="sources"><div class="eyebrow">SOURCES · ${o.evidence.length}</div>${o.evidence
     .map((e, i) =>
       e.kind === "page"
         ? `<div class="source-proof"><a class="source-link" href="${esc(sourceURL(e))}" target="_blank" rel="noreferrer"><span>E${i + 1} · ${esc(e.title)}<small>Saved page excerpt</small></span><span>Open page ↗</span></a><details><summary>Read saved excerpt</summary><pre>${esc(e.text)}</pre></details></div>`
@@ -1050,7 +1064,8 @@ function download(text, name, type = "text/markdown") {
 }
 async function openSettings() {
   const s = await api("SETTINGS");
-  $("#api-key").value = s.apiKey;
+  $("#api-key").value = s.apiKey === LOCAL_GROQ ? "" : s.apiKey;
+  $("#api-key").placeholder = s.apiKey === LOCAL_GROQ ? "Configured through .env.local" : "";
   $("#model").value = s.model;
   $("#verifier-model").value = s.verifierModel;
   $("#interval").value = s.interval;
@@ -2198,32 +2213,47 @@ installWorkspaceHub({
 });
 
 document.querySelector("#workflow-dashboard-open")?.addEventListener("click", async () => {
-  try {
-    if (!tabId || studioMode || preview) throw new Error("Open a YouTube video in the extension first.");
-    openIntelligence();
-  } catch (error) { notice(error.message, true); }
+  await openIntelligence();
 });
 
-function openIntelligence() {
-  if (!tabId || !videoId || workspaceMode !== "video") {
-    notice("Open a YouTube video to use video intelligence.", true);
+function setIntelligenceSource(sourceTab, sourceVideo) {
+  const frame = $("#intelligence-frame");
+  const url = chrome.runtime.getURL(`video-workspace.html?tab=${sourceTab}&video=${sourceVideo}&dashboard=1&inside=1`);
+  if (frame.src !== url) frame.src = url;
+}
+async function openIntelligence() {
+  try {
+    if (studioMode || preview) throw new Error("Open a YouTube video in the extension first.");
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const sourceVideo = tab && !tab.incognito && youtubeVideoId(tab.url);
+    if (!tab?.id || !sourceVideo) throw new Error("Open a YouTube video to use Video Analysis.");
+    setIntelligenceSource(tab.id, sourceVideo);
+  } catch (error) {
+    notice(error.message, true);
     return;
   }
-  const frame = document.querySelector("#intelligence-frame");
-  const url = chrome.runtime.getURL(`video-workspace.html?tab=${tabId}&dashboard=1&inside=1`);
-  if (frame.src !== url) frame.src = url;
-  document.querySelector("#workspace").hidden = true;
-  document.querySelector("#intelligence-panel").hidden = false;
+  notice("");
+  $("#workspace").hidden = true;
+  $("#intelligence-panel").hidden = false;
+  document.querySelector(".tabs [aria-current='page']")?.removeAttribute("aria-current");
+  document.querySelector(".tabs .active")?.classList.remove("active");
+  $("#intelligence-open").classList.add("active");
+  $("#intelligence-open").setAttribute("aria-current", "page");
 }
 document.querySelector("#intelligence-open").onclick = openIntelligence;
 document.querySelector("#intelligence-back").onclick = () => {
   document.querySelector("#intelligence-panel").hidden = true;
   document.querySelector("#workspace").hidden = false;
+  $("#intelligence-open").classList.remove("active");
+  $("#intelligence-open").removeAttribute("aria-current");
+  render();
 };
 document.querySelector(".tabs").addEventListener("click", (event) => {
   if (event.target.closest("[data-tab]")) {
     document.querySelector("#intelligence-panel").hidden = true;
     document.querySelector("#workspace").hidden = false;
+    $("#intelligence-open").classList.remove("active");
+    $("#intelligence-open").removeAttribute("aria-current");
   }
 });
 

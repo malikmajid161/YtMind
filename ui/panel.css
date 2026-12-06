@@ -567,6 +567,12 @@ main {
   color: #688746;
 }
 .citation {
+  display: inline-block;
+  max-inline-size: min(100%, 22ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
   border: 0;
   background: #ecf4e3;
   color: #496335;
@@ -575,6 +581,11 @@ main {
   margin: 0 2px;
   padding: 1px 4px;
 }
+.markdown .workflow-answer-cards { display: grid; gap: 12px; }
+.markdown .workflow-answer-cards article { min-width: 0; padding: 12px; border: 1px solid #e7ddfc; border-radius: 10px; }
+.markdown .workflow-answer-cards dl { display: grid; gap: 4px; margin: 0; }
+.markdown .workflow-answer-cards dt { font-weight: 700; }
+.markdown .workflow-answer-cards dd { margin: 0 0 6px; overflow-wrap: anywhere; }
 .sources {
   margin-top: 20px;
   padding-top: 15px;
@@ -2449,3 +2460,50 @@ dialog input[type="checkbox"] { width:16px; height:16px; min-height:16px; flex:0
 .danger-zone { display:grid; gap:12px; }
 #intelligence-panel { margin-top:16px; }
 #intelligence-frame { display:block; width:100%; height:75vh; min-height:520px; border:1px solid var(--line); border-radius:14px; margin-top:12px; background:#fff; }
+/* Study tools and the workflow workspace share a light palette. */
+:root {
+  --paper: #f8f7fd;
+  --ink: #201b36;
+  --muted: #59516f;
+  --line: #ded8ee;
+  --lime: #e9dfff;
+  --forest: #5635bd;
+  --serif: "Segoe UI", system-ui, sans-serif;
+}
+.topbar { background: #fff; }
+.topbar .brand-icon { width: 34px; height: 34px; border-radius: 11px; background: #5635bd; color: white; font-size: 21px; }
+main > .intro {
+  padding: 18px;
+  border: 1px solid #e4d7f9;
+  border-radius: 18px;
+  background: linear-gradient(115deg, #ece4ff, #fff1f2 70%, #fff3db);
+}
+.intro h1 { margin-block: 8px 10px; font-weight: 700; letter-spacing: -.055em; }
+.intro h1 span { color: #5635bd; }
+.video-card { background: #fff; border-color: #ded8ee; box-shadow: 0 8px 24px #35216309; }
+.video-symbol { background: #a73153; color: white; }
+.tabs button.active { background: #eee8fc; color: #38235d; border-radius: 9px 9px 0 0; }
+.primary:hover { background: #422399; }
+@media (prefers-reduced-motion: no-preference) {
+  .primary, .tabs button { transition: background-color .16s, color .16s; }
+}
+body:not(.studio) > main { padding-top: 16px; }
+.topbar .workspace-launcher { background: #eee8fc; border-color: #dbcbf8; color: #392477; }
+.topbar .workspace-launcher:hover { background: #e2d5fa; }
+.video-card {
+  background: linear-gradient(115deg, #f0eaff, #fff2f2 76%, #fff3db);
+  border-radius: 16px;
+}
+.video-card .eyebrow { color: #614287; }
+.video-card .video-meta { border-color: #dfd3ec; }
+nav.tabs {
+  padding: 5px;
+  border: 1px solid #ded8ee;
+  border-radius: 12px;
+  background: white;
+  gap: 4px;
+  justify-content: flex-start;
+}
+nav.tabs button { border-radius: 8px; padding: 8px 12px; }
+nav.tabs button.active { border: 0; border-radius: 8px; }
+nav.tabs button:hover { background: #f3edff; }

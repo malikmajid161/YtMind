@@ -1,3 +1,4 @@
+import { LOCAL_GROQ } from "./groq-transport.js";
 import { relatedStudyContext, selectStudyEvidence, videoStudyEvidence } from "../agents/video-study-context.js";
 import { isChallengePage } from "./page-details.js";
 import { sanitizeVisual, refineVisualLabel } from "../cv/vision.js";
@@ -24,6 +25,7 @@ export function createService({
   store,
   readSettings,
   writeSettings,
+  useLocalProvider = async () => false,
   emit = () => {},
 }) {
   let lastStateMaintenance = -Infinity;
@@ -37,8 +39,34 @@ export function createService({
     queue = next.catch(() => {});
     return next;
   };
-  const settings = async () => ({ ...defaults, ...(await readSettings()) });
+  const storedSettings = async () => ({ ...defaults, ...(await readSettings()) });
+  const settings = async () => {
+    const config = await storedSettings();
+    if (await useLocalProvider()) return { ...config, apiKey: LOCAL_GROQ };
+    return config;
+  };
   const busy = new Set();
+  const preparing = new Set();
+  const prepareAfter = new Map();
+  async function prepareVideoOutputs(videoId) {
+    if (preparing.has(videoId) || busy.has(videoId) || (prepareAfter.get(videoId) || 0) > Date.now()) return;
+    preparing.add(videoId);
+    try {
+      const config = await settings();
+      if (!config.autoNotes || !config.apiKey || config.privacy?.cloud === false) return;
+      for (const mode of ["notes", "actions"]) {
+        const source = await store.read("sessions", videoId);
+        if (!source?.transcript?.length) return;
+        if (!source.outputs?.some((output) => output.mode === mode && !output.processing))
+          await runGeneration({ videoId, mode, auto: true }, { ...config, sage: false });
+      }
+      prepareAfter.delete(videoId);
+    } catch {
+      prepareAfter.set(videoId, Date.now() + 60000);
+    } finally {
+      preparing.delete(videoId);
+    }
+  }
   const enqueueMutation = mutate;
   async function dispatch(m) {
     const mutate = (fn) => enqueueMutation(fn, m);
@@ -48,7 +76,7 @@ export function createService({
       case "PRIVACY_STATUS": return currentPrivacy;
       case "PRIVACY_SET": {
         const privacy = validateAccessPolicy(m.value);
-        await mutate(async () => writeSettings({ ...(await settings()), privacy }));
+        await mutate(async () => writeSettings({ ...(await storedSettings()), privacy }));
         return privacy;
       }
       case "RETENTION_ENABLE":
@@ -269,21 +297,11 @@ export function createService({
           if (previous !== JSON.stringify(s.transcript))
             s.transcriptVersion = crypto.randomUUID();
           await store.put("sessions", s);
-          const config = await settings();
-          if (
-            m.autoRequested &&
-            s.transcript.length &&
-            config.autoNotes &&
-            config.apiKey &&
-            !s.outputs?.some((o) => o.mode === "notes")
-          ) {
+          if (s.transcript.length) {
             const epoch = await store.generation();
             setTimeout(async () => {
               if (epoch === (await store.generation()))
-                runGeneration(
-                  { videoId: s.id, mode: "notes", auto: true },
-                  config,
-                ).catch(() => {});
+                await prepareVideoOutputs(s.id);
             }, 0);
           }
         });
@@ -305,20 +323,7 @@ export function createService({
           s.captionSource = "live audio transcription";
           s.transcriptVersion = crypto.randomUUID();
           await store.put("sessions", s);
-          const config = await settings();
-          if (
-            config.autoNotes &&
-            config.apiKey &&
-            !s.outputs?.some((o) => o.mode === "notes")
-          )
-            setTimeout(
-              () =>
-                runGeneration(
-                  { videoId: s.id, mode: "notes", auto: true },
-                  config,
-                ).catch(() => {}),
-              0,
-            );
+          setTimeout(() => prepareVideoOutputs(s.id), 0);
           return { count: fresh.length };
         });
       case "FRAME":
@@ -371,21 +376,7 @@ export function createService({
         ).catch(() => {});
         return;
       case "ENDED": {
-        const config = await settings();
-        if (config.autoNotes && !busy.has(m.videoId)) {
-          const s = await store.read("sessions", m.videoId);
-          if (s?.transcript.length) {
-            runGeneration(
-              {
-                videoId: m.videoId,
-                mode: "notes",
-                query: "Study notes",
-                auto: true,
-              },
-              config,
-            ).catch(() => {});
-          }
-        }
+        void prepareVideoOutputs(m.videoId);
         return;
       }
       case "STATE": {
@@ -449,10 +440,10 @@ export function createService({
       case "PROBE":
         return listModels(String(m.apiKey || (await settings()).apiKey));
       case "SAVE_SETTINGS": {
-        const old = await settings();
+        const old = await storedSettings();
         const next = {
           ...old,
-          apiKey: String(m.value.apiKey || "").trim(),
+          apiKey: m.value.apiKey === LOCAL_GROQ ? old.apiKey : String(m.value.apiKey || "").trim(),
           model: String(m.value.model || defaults.model),
           verifierModel: String(
             m.value.verifierModel || defaults.verifierModel,
@@ -913,7 +904,8 @@ export function createService({
         m.mode === "talkshow"
           ? await analyzeDiscussion(config, evidence)
           : await generate(
-              videoStudy && m.mode === "chat" ? { ...config, sage: true } : config,
+              videoStudy && m.mode === "chat" ? { ...config, sage: true } :
+                m.mode === "notes" && m.speakerLabels?.length ? { ...config, speakerLabels: m.speakerLabels } : config,
               m.mode,
               question,
               evidence,
@@ -953,6 +945,7 @@ export function createService({
   }
   return {
     dispatch,
+    prepareVideoOutputs,
     cleanup: () =>
       mutate(async () => {
         await store.preserveHistory();

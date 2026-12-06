@@ -20,6 +20,8 @@ const service = createService({
   store: new Store(),
   readSettings: async () =>
     (await chrome.storage.local.get("settings")).settings,
+  useLocalProvider: async () =>
+    (await chrome.storage.local.get("workflowServiceConnected")).workflowServiceConnected === true,
   writeSettings: (next) => chrome.storage.local.set({ settings: next }),
   emit: (m) => chrome.runtime.sendMessage(m),
 });
@@ -161,6 +163,7 @@ async function dispatch(m, sender) {
     const result = await chrome.tabs.sendMessage(tab.id, {
       type: "AGENT_FRAME",
       videoId: m.videoId,
+      nameplate: m.nameplate === true,
     });
     if (result?.error || !result?.image)
       throw new Error(
@@ -297,12 +300,22 @@ async function dispatch(m, sender) {
   }
   if (m.type === "CONNECT_VIDEO") {
     const info = await connectVideoTab(m.tabId);
-    if (info?.videoId && !info.navigating)
+    if (info?.videoId && !info.navigating) {
       await service.dispatch({
         type: "SESSION",
         videoId: info.videoId,
         title: info.title,
       });
+      if (privacy.youtube && privacy.cloud) {
+        const ready = await workflowClient.json("/access", {
+          method: "POST",
+          body: { youtube: true, cloud: true },
+          signal: AbortSignal.timeout(2500),
+        }).then(() => true, () => false);
+        await chrome.storage.local.set({ workflowServiceConnected: ready });
+      }
+      void service.prepareVideoOutputs(info.videoId);
+    }
     return info;
   }
   if (["AUDIO_START", "AUDIO_STOP", "AUDIO_HEARTBEAT"].includes(m.type))
@@ -313,6 +326,13 @@ async function dispatch(m, sender) {
       .sendMessage({ type: "NOTICE", text: String(m.text).slice(0, 500) })
       .catch(() => {});
     return;
+  }
+  if (m.type === "GENERATE" && m.mode === "notes" && youtubeVideoId(`https://www.youtube.com/watch?v=${m.videoId}`) === m.videoId) {
+    const key = `speakerSnapshots:${m.videoId}`;
+    const data = await chrome.storage.local.get(key);
+    const speakerLabels = (data[key] || []).filter(({ name }) => name)
+      .map(({ name, timestamp }) => ({ name, timestamp }));
+    return service.dispatch({ ...m, speakerLabels });
   }
   return service.dispatch(m);
 }
@@ -391,15 +411,7 @@ async function startVideo(tab, audio = true) {
     type: "SOURCE_STATE",
     videoId: info.videoId,
   });
-  if (config.autoNotes && config.apiKey && s?.transcriptCount && !s.hasNotes)
-    service
-      .dispatch({
-        type: "GENERATE",
-        videoId: info.videoId,
-        mode: "notes",
-        auto: true,
-      })
-      .catch(() => {});
+  if (s?.transcriptCount) void service.prepareVideoOutputs(info.videoId);
   await chrome.tabs.sendMessage(tab.id, {
     type: "CAPTURE_START",
     videoId: info.videoId,

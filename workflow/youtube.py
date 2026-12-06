@@ -80,3 +80,30 @@ async def public_source(video_id):
             "description": str(value.get("description", ""))[:4000],
             "coverage": {"source": "public captions", "duration": value.get("duration"),
                          "description": "Available public caption track; visual understanding remains sampled"}}
+
+
+def addressed_guest(captions, tags):
+    consonants = dict(zip(
+        "कखगघचछजझटठडढतथदधनपफबभमयरलवशषसह",
+        ("k", "kh", "g", "gh", "ch", "ch", "j", "j", "t", "t", "d", "d",
+         "t", "t", "d", "d", "n", "p", "f", "b", "b", "m", "y", "r", "l", "v", "sh", "sh", "s", "h"),
+    ))
+    for index, line in enumerate(captions):
+        address = re.search(r"([\u0900-\u097f]+)\s+(?:साहब|साहिब)", line)
+        if not address:
+            continue
+        reply = next((j for j in range(index + 1, min(index + 10, len(captions)))
+                      if re.match(r"\s*(?:जी|देखिए|देखें|बिल्कुल)", captions[j])), None)
+        if reply is None:
+            continue
+        key = "".join(consonants.get(character, "") for character in address[1])
+        if len(key) < 4:
+            continue
+        candidates = {tag for tag in tags
+                      if re.fullmatch(r"[A-Za-z.-]+(?: [A-Za-z.-]+){1,3}", tag)
+                      and re.sub(r"[aeiou.\-]", "", tag.split()[0].lower().replace("ph", "f").replace("q", "k")) == key}
+        if len(candidates) == 1:
+            name = candidates.pop()
+            return {"name": name, "source": f"Publisher tag: {name}. Nearby captions address this guest before a reply.",
+                    "addressIndex": index, "replyIndex": reply}
+    return None

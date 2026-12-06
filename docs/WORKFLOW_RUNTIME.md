@@ -10,19 +10,29 @@ Run from `app` with Node 22+ and Python 3.12+.
 npm ci
 npm run setup:workflow
 npm run build
-$env:YTMIND_EXTENSION_ID = 'your-32-character-extension-id'
+# Configure .env.local before starting the service.
 npm run start:workflow
 ```
 
-Alternatively, the existing `artifacts/extension-id.txt` pairing file supplies the extension ID. Reload the unpacked extension at `app/dist` after building. Open the dashboard, expand connection settings, and choose **Connect local service**. This sends the existing Groq configuration to the local service's memory. It is excluded from stored run records. After restarting the service, reconnect before resuming model stages. `GROQ_API_KEY` can supply a service-side key instead.
+Keep the workflow service configuration in the ignored `.env.local` file in the same folder as `package.json`:
 
-Public related-video discovery needs a YouTube Data API key, supplied through the dashboard or `YOUTUBE_API_KEY`. Search requests have a transactional local budget of 80 calls per UTC day. Other applications using the same provider project can consume additional quota.
+```dotenv
+YTMIND_EXTENSION_ID=your-32-character-extension-id
+GROQ_API_KEY=your-groq-key
+YOUTUBE_API_KEY=your-youtube-data-api-key
+```
+
+Load `app/dist` from Chrome's Extensions page with Developer mode enabled. Copy the loaded ID into the environment file and restart the local service after changing configuration. Open the dashboard and choose **Reconnect service** to open a local session. Connecting also makes extension study tools use the local service for Groq requests. Keep the service running for those tools. `GROQ_MODEL`, `WIKIMEDIA_USER_AGENT`, and `WIKIMEDIA_ACCESS_TOKEN` are optional.
+
+Public related-video discovery uses `YOUTUBE_API_KEY`. Search requests have a transactional local budget of 80 calls per UTC day. Other applications using the same provider project can consume additional quota.
+
+**Research speaker & interviews** in Video Intelligence checks speaker credits and opening captions, reviews factual claims and government criticism in context, and searches YouTube for interviews on the topic. It attempts to retrieve captions for up to three related results so any attributed perspectives can be cited. Set `GOOGLE_VISION_API_KEY` in `app/.env.local` to enable Google Cloud Vision Web Detection for the current frame. Run records retain matching page links and the frame timestamp. The frame image itself is sent to Google only when this action is used with the key configured.
 
 ## Execution and recovery
 
-One loopback-only FastAPI process on port 7432 owns runs. SQLite WAL transactions store source requests, per-agent artifacts and ordered events under `artifacts/workflow`. LangGraph routes through six implemented agent functions. Each completed node is a durable checkpoint. Restarted runs remain interrupted until resumed, then reuse saved successful node results. A partially completed model stage may need another provider request.
+One loopback-only FastAPI process on port 7432 owns runs. SQLite WAL transactions store source requests, per-agent artifacts and ordered events under `artifacts/workflow`. LangGraph routes through six implemented agent functions. Each completed node is a durable checkpoint. Restarted runs remain interrupted until resumed, then reuse saved successful node results. Pause and resume use the same checkpoints. A completed run with a failed specialist can retry that specialist and regenerate synthesis while keeping the other checkpoints. A partially completed model stage may need another provider request.
 
-Closing the workspace disconnects its stream while service-side work continues. Browser-dependent capture requires an accessible source tab. Cancellation stops asynchronous orchestration and active HTTP requests. An already-running local model inference or indexing thread may finish its current bounded operation.
+Closing the workspace disconnects its stream while service-side work continues. If public captions are unavailable and there is no usable saved evidence, the service stores a waiting run. Capture or import evidence in the source video workspace and choose **Supply saved evidence** to continue. Cancellation stops asynchronous orchestration and active HTTP requests. An already-running local model inference or indexing thread may finish its current bounded operation.
 
 SSE uses bearer-authenticated fetch streaming, ordered event IDs, replay, heartbeat comments and duplicate suppression. A service restart invalidates the in-memory session token. The client reconnects and offers resume when execution was interrupted. Event retention currently follows run retention. Cancelled runs are purged after seven days on service startup. Other runs persist until deleted.
 

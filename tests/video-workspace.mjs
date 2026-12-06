@@ -70,6 +70,15 @@ try {
     async (url) => (await chrome.tabs.query({ url }))[0].id,
     videoURL,
   );
+  await extensionPage.bringToFront();
+  await extensionPage.locator("#intelligence-open").evaluate((button) => button.click());
+  await expect(extensionPage.locator("#notice")).toContainText("Open a YouTube video");
+  await source.bringToFront();
+  await extensionPage.locator("#intelligence-open").evaluate((button) => button.click());
+  await expect(extensionPage.locator("#notice")).toBeHidden();
+  await expect(extensionPage.locator("#intelligence-frame")).toHaveAttribute(
+    "src", new RegExp(`tab=${tabId}&video=${videoId}&dashboard=1`),
+  );
   assert.equal(
     await extensionPage.evaluate(
       () => chrome.runtime.getManifest().action.default_popup,
@@ -233,6 +242,7 @@ try {
     evidenceId: "fixture",
     startTime: 3,
     sourceKind: "caption",
+    sourceTitle: "Prism demonstration",
     text: "A prism separates light.",
     sourceUrl: `${videoURL}&t=3s`,
   };
@@ -256,6 +266,19 @@ try {
         totalChunks: 1,
         coverage: {},
       },
+    },
+    {
+      type: "stage.completed",
+      agent: "claims",
+      detail: "Claims checked",
+      result: { claims: [{
+        claim: "प्रिज़्म प्रकाश को अलग करता है।",
+        quote: "प्रिज़्म प्रकाश को अलग करता है।",
+        englishQuote: "A prism separates light.",
+        timestamp: 4,
+        verdict: "INSUFFICIENT_EVIDENCE",
+        evidence: [],
+      }] },
     },
     { type: "stage.started", agent: "response", detail: "Answer synthesis" },
     {
@@ -284,7 +307,7 @@ try {
     if (request.method() === "OPTIONS")
       return route.fulfill({ status: 204, headers });
     if (path === "/health")
-      return route.fulfill({ headers, json: { protocolVersion: 2 } });
+      return route.fulfill({ headers, json: { protocolVersion: 3 } });
     if (path === "/session")
       return route.fulfill({ headers, json: { token: "fixture-session" } });
     if (path === "/credentials")
@@ -370,28 +393,31 @@ try {
       json: {
         id: workflowId,
         status: workflowCompletes ? "completed" : "running",
+        request: { mode: "summary" },
         plan: ["video", "response"],
         artifacts: { response: workflowResult },
       },
     });
   });
-  await workspace.locator(".workflow-config summary").click();
-  await workspace
-    .getByRole("button", { name: "Connect local service", exact: true })
-    .click();
+  await workspace.reload();
+  await workspace.getByRole("button", { name: "Workflow dashboard", exact: true }).click();
   await expect(workspace.locator("#workflow-connection")).toContainText(
-    "connected",
+    "Local workflow service connected",
   );
-  await workspace
-    .getByRole("tab", { name: "Live Summary", exact: true })
-    .click();
-  await workspace
-    .getByRole("button", { name: "Analyze saved evidence", exact: true })
-    .click();
+  await expect(workspace.getByRole("tab", { name: "Live Summary", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(
     workspace.locator('.workflow-connections path[data-state="running"]'),
   ).toHaveCount(1);
   await expect(workspace.locator(".workflow-packet")).toHaveCount(1);
+  const videoStage = workspace.getByRole("button", { name: /^Video evidence/ });
+  await videoStage.press("Enter");
+  const stageDetails = workspace.getByRole("region", { name: "Video evidence" });
+  await expect(stageDetails).toContainText("timestamped evidence");
+  await expect(stageDetails).toContainText("Recorded steps");
+  await expect(videoStage).toHaveAttribute("aria-expanded", "true");
+  await workspace.keyboard.press("Escape");
+  await expect(stageDetails).toBeHidden();
+  await expect(videoStage).toBeFocused();
   await workspace.screenshot({
     path: "artifacts/workflow-running.png",
     fullPage: true,
@@ -402,7 +428,7 @@ try {
   await expect(workspace.locator(".workflow-packet")).toHaveCount(1);
   workflowCompletes = true;
   await expect(workspace.locator("#workflow-answer")).toContainText(
-    workflowResult.answer,
+    workflowResult.answer.replace("[E1]", citation.sourceTitle),
   );
   await expect(
     workspace.locator('#workflow-graph [data-agent="response"]'),
@@ -412,17 +438,37 @@ try {
     "href",
     citation.sourceUrl,
   );
+  await workspace.getByText("Claim Evidence Report · 1 checked", { exact: true }).click();
+  await expect(workspace.locator("#workflow-claim-cards")).toContainText("Evidence status: Insufficient evidence");
+  await expect(workspace.locator("#workflow-claim-cards")).toContainText("Video time: 0:04");
+  await expect(workspace.locator("#workflow-claim-cards")).toContainText("A prism separates light.");
+  await expect(workspace.locator("#workflow-claim-cards")).not.toContainText("प्रिज़्म");
+  await expect(workspace.locator("#workflow-claim-cards a")).toHaveCount(0);
+  await workspace.evaluate(async ({ videoId }) => {
+    await chrome.storage.local.set({ [`speakerSnapshots:${videoId}`]: [{
+      id: "fixture-frame", image: "data:image/jpeg;base64,AA==", name: "Original Name", timestamp: 3,
+    }] });
+  }, { videoId });
   await workspace.reload();
   await workspace
     .getByRole("button", { name: "Workflow dashboard", exact: true })
     .click();
-  await workspace.locator(".workflow-config summary").click();
-  await workspace
-    .getByRole("button", { name: "Connect local service", exact: true })
-    .click();
   await expect(workspace.locator("#workflow-answer")).toContainText(
-    workflowResult.answer,
+    workflowResult.answer.replace("[E1]", citation.sourceTitle),
   );
+  await workspace.getByText("Speaker snapshots", { exact: true }).click();
+  const speakerName = workspace.getByRole("textbox", { name: "Speaker name" });
+  await expect(speakerName).toHaveValue("Original Name");
+  await speakerName.fill("Corrected Name");
+  await workspace.getByRole("button", { name: "Save name", exact: true }).click();
+  await expect(workspace.getByAltText("Video frame labeled Corrected Name")).toBeVisible();
+  const updateRequest = workspace.waitForRequest((request) =>
+    request.method() === "POST" && new URL(request.url()).pathname === "/runs");
+  await workspace.getByRole("button", { name: "Update summary", exact: true }).click();
+  const updated = (await updateRequest).postDataJSON();
+  assert.equal(updated.mode, "summary");
+  assert.deepEqual(updated.speakerLabels, [{ name: "Corrected Name", timestamp: 3 }]);
+  await workspace.getByText("Speaker snapshots", { exact: true }).click();
   await workspace.locator(".workflow-config").evaluate((details) => {
     details.open = false;
   });
@@ -497,7 +543,7 @@ try {
     .click();
   await expect(workspace.locator("#workflow-history option")).toHaveCount(3);
   await expect(workspace.locator("#workflow-answer")).toContainText(
-    workflowResult.answer,
+    workflowResult.answer.replace("[E1]", citation.sourceTitle),
   );
   delayOriginalSnapshot = true;
   try {
@@ -508,7 +554,7 @@ try {
     await pendingOriginal;
     await workspace.selectOption("#workflow-history", alternateRunId);
     await expect(workspace.locator("#workflow-answer")).toContainText(
-      alternateAnswer,
+      alternateAnswer.replace("[E1]", citation.sourceTitle),
     );
   } finally {
     delayOriginalSnapshot = false;
@@ -518,7 +564,7 @@ try {
     alternateRunId,
   );
   workflowResult.answer =
-    'A prism separates light [E1]. <img src="https://unexpected.invalid/track" onerror="window.unsafeAnswer=true"><script>window.unsafeAnswer=true</script><p style="position:fixed;inset:0">Sanitized answer test</p>';
+    'A prism separates light [E1]. <img src="https://unexpected.invalid/track" onerror="window.unsafeAnswer=true"><script>window.unsafeAnswer=true</script><p style="position:fixed;inset:0">Sanitized answer test</p>\n\n| Speaker | Evidence |\n| --- | --- |\n| Example Guest | Publisher credit [E1] |';
   await workspace
     .getByRole("button", { name: "Analyze saved evidence", exact: true })
     .click();
@@ -531,10 +577,10 @@ try {
     ),
   ).toHaveCount(0);
   assert.equal(await workspace.evaluate(() => window.unsafeAnswer), undefined);
-  await expect(workspace.locator("#workflow-answer a").first()).toHaveAttribute(
-    "href",
-    citation.sourceUrl,
-  );
+  await expect(workspace.locator("#workflow-answer .workflow-source-badge").first()).toHaveText("Prism demonstration");
+  await expect(workspace.locator("#workflow-answer .workflow-answer-cards")).toContainText("Example Guest");
+  await expect(workspace.locator("#workflow-answer table")).toHaveCount(0);
+  await expect(workspace.locator('#workflow-answer a[href*="&t="]')).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({

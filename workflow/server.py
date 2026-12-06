@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import time
 import httpx
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .store import RunStore, CapacityError
 from .knowledge import Models, MODEL_ROOT, storyboard_tiles, ocr_tiles
 from .engine import Engine, route
+from .youtube import addressed_guest
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("YTMIND_WORKFLOW_DATA", ROOT / "artifacts" / "workflow"))
@@ -43,10 +45,18 @@ async def lifespan(app):
         while True:
             await asyncio.sleep(30)
             await asyncio.to_thread(models.release_if_idle)
+    async def resume_rate_limited_runs():
+        while True:
+            if all(engine.access.values()) and len(engine.tasks) < 8:
+                for run_id in store.queue_due_groq(8 - len(engine.tasks)):
+                    engine.start(run_id)
+            await asyncio.sleep(2)
     maintenance = asyncio.create_task(release_idle_models())
+    retry_worker = asyncio.create_task(resume_rate_limited_runs())
     yield
     maintenance.cancel()
-    await asyncio.gather(maintenance, return_exceptions=True)
+    retry_worker.cancel()
+    await asyncio.gather(maintenance, retry_worker, return_exceptions=True)
     for task in list(engine.tasks.values()):
         task.cancel()
     await asyncio.gather(*list(engine.tasks.values()), return_exceptions=True)
@@ -78,18 +88,24 @@ async def gateway(request: Request, call_next):
         response.headers["Access-Control-Allow-Origin"] = expected
         response.headers["Access-Control-Allow-Headers"] = "Authorization,Content-Type,X-YTMind-Extension,Last-Event-ID,Idempotency-Key"
         response.headers["Access-Control-Allow-Methods"] = "GET,POST,DELETE,OPTIONS"
+        response.headers["Access-Control-Expose-Headers"] = "X-YTMind-Provider-Response,Retry-After"
         response.headers["Vary"] = "Origin"
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 
-async def body(request, limit=3_000_000):
+async def bounded_body(request, limit):
     content = bytearray()
     async for block in request.stream():
-        content.extend(block)
-        if len(content) > limit:
+        if len(content) + len(block) > limit:
             raise HTTPException(413, "Payload exceeds workflow budget")
+        content.extend(block)
+    return bytes(content)
+
+
+async def body(request, limit=3_000_000):
+    content = await bounded_body(request, limit)
     try:
         return json.loads(content)
     except (ValueError, UnicodeError):
@@ -103,12 +119,39 @@ class SourceRow(BaseModel):
     endTime: float | None = Field(default=None, ge=0, le=86400)
 
 
+class FrameMatch(BaseModel):
+    title: str = Field(max_length=300)
+    url: str = Field(max_length=2000, pattern=r"^https://[^\s]+$")
+
+
+class FrameSearch(BaseModel):
+    timestamp: float = Field(ge=0, le=86400, allow_inf_nan=False)
+    matches: list[FrameMatch] = Field(default_factory=list, max_length=5)
+    limitation: str = Field(default="", max_length=200)
+
+
+class SpeakerLabel(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    timestamp: float = Field(ge=0, le=86400, allow_inf_nan=False)
+
+
+class SpeakerSuggestionRequest(BaseModel):
+    title: str = Field(default="", max_length=500)
+    videoId: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{11}$")
+    captions: list[str] = Field(default_factory=list, max_length=12)
+    nameplate: str = Field(default="", max_length=300)
+    frameSearch: FrameSearch
+
+
 class RunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     videoId: str = Field(pattern=r"^[a-zA-Z0-9_-]{11}$")
     title: str = Field(default="", max_length=500)
-    mode: str = Field(pattern=r"^(summary|notes|chat|entities|claims|related|compare|language|full)$")
+    mode: str = Field(pattern=r"^(summary|notes|chat|entities|claims|related|compare|language|full|interviews)$")
+    frameSearch: FrameSearch | None = None
+    speakerLabels: list[SpeakerLabel] = Field(default_factory=list, max_length=8)
     question: str = Field(default="", max_length=8000)
+    threadId: str | None = Field(default=None, pattern=r"^[a-f0-9-]{36}$")
     language: str = Field(default="English", max_length=50)
     transcript: list[SourceRow] = Field(default_factory=list, max_length=20000)
     ocr: list[SourceRow] = Field(default_factory=list, max_length=500)
@@ -130,9 +173,14 @@ class VisualRequest(BaseModel):
     timestamp: float = Field(default=0, ge=0, le=86400, allow_inf_nan=False)
 
 
+class NameplateRequest(VisualRequest):
+    x: float = Field(ge=0, le=1, allow_inf_nan=False)
+    y: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+
 @app.get("/health")
 async def health():
-    return {"ready": True, "paired": bool(paired_id()), "version": 1, "protocolVersion": 2,
+    return {"ready": True, "paired": bool(paired_id()), "version": 1, "protocolVersion": 3,
             "models": {kind: (MODEL_ROOT / kind / "ready.json").exists() for kind in ("embedding", "nli")}}
 
 
@@ -152,6 +200,69 @@ async def favicon():
 @app.post("/session")
 async def session():
     return {"token": token}
+
+
+GROQ_OPERATIONS = {
+    "models": ("GET", "models", 0, ""),
+    "chat": ("POST", "chat/completions", 3_000_000, "application/json"),
+    "audio": ("POST", "audio/transcriptions", 25 * 1024 * 1024, "multipart/form-data"),
+}
+provider_slots = asyncio.Semaphore(3)
+
+def groq_cooldown_response():
+    retry_seconds = max(1, int(engine.groq_retry_at - time.time()) + 1)
+    return JSONResponse({"error": {"code": "rate_limit_exceeded"}}, status_code=429,
+                        headers={"X-YTMind-Provider-Response": "groq", "Retry-After": str(retry_seconds)})
+
+
+@app.api_route("/provider/groq/{operation}", methods=["GET", "POST"])
+async def local_groq(operation: str, request: Request):
+    if operation not in GROQ_OPERATIONS:
+        raise HTTPException(404, "Unknown Groq operation")
+    if not engine.access["cloud"]:
+        raise HTTPException(403, "Cloud AI access is disabled")
+    method, resource, limit, media_type = GROQ_OPERATIONS[operation]
+    if request.method != method:
+        raise HTTPException(405, "Method unavailable for this operation")
+    key = os.environ.get("GROQ_API_KEY")
+    if not key:
+        raise HTTPException(503, "Set GROQ_API_KEY in .env.local and restart the service")
+    headers = {"Authorization": "Bearer " + key}
+    if media_type:
+        supplied_type = request.headers.get("content-type", "")
+        if supplied_type.split(";", 1)[0].lower() != media_type:
+            raise HTTPException(415, "Unexpected payload format")
+        headers["Content-Type"] = supplied_type
+    async with provider_slots:
+        if operation == "chat" and engine.groq_retry_at > time.time():
+            return groq_cooldown_response()
+        content = await bounded_body(request, limit)
+        try:
+            async with httpx.AsyncClient(timeout=110, follow_redirects=False) as client:
+                async with client.stream(method, "https://api.groq.com/openai/v1/" + resource,
+                                         content=content, headers=headers) as upstream:
+                    if operation == "chat" and upstream.status_code == 429:
+                        retry_after = upstream.headers.get("retry-after", "")
+                        delay = int(retry_after) if re.fullmatch(r"[0-9]{1,10}", retry_after) else 60
+                        engine.groq_retry_at = max(engine.groq_retry_at, time.time() + max(1, delay))
+                        return groq_cooldown_response()
+                    result = bytearray()
+                    async for block in upstream.aiter_bytes():
+                        if len(result) + len(block) > 5_000_000:
+                            raise HTTPException(502, "Groq response exceeds the local limit")
+                        result.extend(block)
+                    if upstream.is_success:
+                        return Response(bytes(result), media_type="application/json")
+                    try:
+                        code = json.loads(result).get("error", {}).get("code")
+                    except (ValueError, AttributeError):
+                        code = None
+                    safe_code = code if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,80}", code) else "provider_error"
+                    return JSONResponse({"error": {"code": safe_code}},
+                                        status_code=upstream.status_code,
+                                        headers={"X-YTMind-Provider-Response": "groq"})
+        except httpx.HTTPError:
+            raise HTTPException(502, "Groq could not be reached")
 
 
 @app.post("/credentials")
@@ -215,7 +326,7 @@ async def create(request: Request):
 
 @app.get("/runs")
 async def runs(videoId: str | None = None):
-    return store.list(videoId)
+    return store.list(videoId, include_chat=True)
 
 
 def record(run_id):
@@ -230,6 +341,7 @@ async def run(run_id: str):
     result = record(run_id)
     result.pop("idempotency", None)
     result["plan"] = route(result["request"]["mode"], result["request"].get("question", ""))
+    result["retryAt"] = store.groq_retry_at(run_id)
     return result
 
 
@@ -237,14 +349,105 @@ async def run(run_id: str):
 async def resume(run_id: str):
     require_workflow_access()
     value = record(run_id)
+    retry_at = store.groq_retry_at(run_id)
+    if retry_at is not None:
+        engine.publish_preview(run_id)
+        return {"runId": run_id, "retryAt": retry_at}
+    if value["status"] == "failed":
+        event = store.latest_event(run_id)
+        if event.get("type") == "run.failed":
+            wait = re.fullmatch(r"Groq rate limit reached \(429\)\. Retry after (\d+) seconds\.", event["detail"])
+            if wait:
+                retry_at = event["at"] / 1000 + int(wait[1])
+                if retry_at > time.time():
+                    engine.groq_retry_at = max(engine.groq_retry_at, retry_at)
+                    store.defer_groq(run_id, retry_at, "Waiting for Groq cooldown; workflow will resume automatically.",
+                                     from_status="failed")
+                    engine.publish_preview(run_id)
+                    return {"runId": run_id, "retryAt": retry_at}
     if value["status"] == "cancelled":
         raise HTTPException(409, "Cancelled runs require a new execution")
-    if value["status"] in {"failed", "interrupted"}:
+    if value["status"] in {"failed", "interrupted", "paused"}:
+        task = engine.tasks.get(run_id)
+        if task and not task.done():
+            raise HTTPException(409, "The previous attempt is finishing. Try resume again shortly.")
         if len(engine.tasks) >= 8:
             raise HTTPException(429, "Workflow queue is full")
-        store.status(run_id, "queued")
-        engine.start(run_id)
+        if store.transition(run_id, "queued", "run.status_changed",
+                            "Resume queued; completed checkpoints retained",
+                            from_statuses={"failed", "interrupted", "paused"}):
+            engine.start(run_id)
     return {"runId": run_id}
+
+
+@app.post("/runs/{run_id}/stages/{agent}/retry")
+async def retry_stage(run_id: str, agent: str):
+    require_workflow_access()
+    record(run_id)
+    if agent not in {"entities", "claims", "related", "language"}:
+        raise HTTPException(422, "Choose a failed specialist stage")
+    task = engine.tasks.get(run_id)
+    if task and not task.done():
+        raise HTTPException(409, "The previous attempt is finishing. Try again shortly.")
+    if len(engine.tasks) >= 8:
+        raise HTTPException(429, "Workflow queue is full")
+    if not store.retry_stage(run_id, agent):
+        raise HTTPException(409, "This stage is no longer available to retry")
+    engine.start(run_id)
+    return {"runId": run_id, "status": "queued"}
+
+
+@app.post("/runs/{run_id}/pause")
+async def pause(run_id: str):
+    record(run_id)
+    if store.transition(run_id, "paused", "run.status_changed",
+                        "Workflow paused; completed checkpoints retained",
+                        from_statuses={"queued", "running"}):
+        task = engine.tasks.get(run_id)
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    return {"status": record(run_id)["status"]}
+
+
+@app.post("/runs/{run_id}/supply")
+async def supply(run_id: str, request: Request):
+    require_workflow_access()
+    value = record(run_id)
+    if value["status"] != "waiting_for_input":
+        raise HTTPException(409, "Run is not waiting for video evidence")
+    source = await body(request)
+    if len(engine.tasks) >= 8:
+        raise HTTPException(429, "Workflow queue is full")
+    task = engine.tasks.get(run_id)
+    if task and not task.done():
+        raise HTTPException(409, "The previous attempt is finishing. Try again shortly.")
+    if not isinstance(source, dict):
+        raise HTTPException(422, "Invalid video evidence")
+    if source.get("videoId") != value["video"]:
+        raise HTTPException(409, "Open the source video before supplying evidence")
+    from pydantic import ValidationError
+    if not isinstance(source.get("transcript", []), list) or not isinstance(source.get("ocr", []), list):
+        raise HTTPException(422, "Invalid video evidence")
+    if len(source.get("transcript", [])) > 20000 or len(source.get("ocr", [])) > 500:
+        raise HTTPException(413, "Video evidence exceeds the source limit")
+    try:
+        rows = {
+            "title": str(source.get("title", ""))[:500],
+            "transcript": [row.model_dump(exclude_none=True) for row in
+                           [SourceRow.model_validate(item) for item in source.get("transcript", [])[:20000]]],
+            "ocr": [row.model_dump(exclude_none=True) for row in
+                    [SourceRow.model_validate(item) for item in source.get("ocr", [])[:500]]],
+            "coverage": source.get("coverage", {}),
+        }
+    except (TypeError, ValueError, ValidationError):
+        raise HTTPException(422, "Invalid video evidence")
+    if not rows["transcript"] and not rows["ocr"]:
+        raise HTTPException(422, "Capture or import readable evidence first")
+    if not store.supply(run_id, value["video"], rows):
+        raise HTTPException(409, "Run state changed; reload its status")
+    engine.start(run_id)
+    return {"runId": run_id, "status": "queued"}
 
 
 @app.get("/runs/{run_id}/audit")
@@ -260,8 +463,9 @@ async def cancel(run_id: str):
     value = record(run_id)
     if value["status"] in {"completed", "cancelled"}:
         return {"status": value["status"]}
-    store.status(run_id, "cancelled")
-    store.event(run_id, "run.cancelled", "Cancelled by user; saved stages retained", status="cancelled")
+    store.transition(run_id, "cancelled", "run.cancelled",
+                     "Cancelled by user; saved stages retained",
+                     from_statuses={"queued", "running", "failed", "interrupted", "waiting_for_input", "paused"})
     task = engine.tasks.get(run_id)
     if task:
         task.cancel()
@@ -300,7 +504,7 @@ async def events(run_id: str, request: Request, after: int = 0):
             for event in batch:
                 cursor = event["sequence"]
                 yield f"id: {cursor}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
-            if not batch and record(run_id)["status"] in {"completed", "failed", "cancelled", "interrupted"}:
+            if not batch and record(run_id)["status"] in {"completed", "failed", "cancelled", "interrupted", "waiting_for_input", "paused"} and store.groq_retry_at(run_id) is None:
                 return
             idle += 1
             if idle % 20 == 0:
@@ -324,6 +528,133 @@ async def storyboards(request: Request):
     async with visual_slots:
         result = await ocr_tiles(tiles) if tiles else {"rows": [], "samples": 0}
     return {**result, "coverage": "Up to 48 deduplicated thumbnail samples"}
+
+
+@app.post("/frame-matches")
+async def frame_matches(request: Request):
+    if not engine.access["youtube"] or not engine.access["cloud"]:
+        raise HTTPException(403, "YouTube and Cloud AI access are required")
+    try:
+        value = VisualRequest.model_validate(await body(request, 1_100_000))
+    except ValidationError:
+        raise HTTPException(422, "Invalid visual frame or timestamp")
+    key = os.environ.get("GOOGLE_VISION_API_KEY")
+    if not key:
+        return FrameSearch(timestamp=value.timestamp, limitation="Google Vision is not configured")
+    async with visual_slots:
+        try:
+            async with httpx.AsyncClient(timeout=12) as client:
+                response = await client.post("https://vision.googleapis.com/v1/images:annotate",
+                    headers={"x-goog-api-key": key}, json={"requests": [{
+                        "image": {"content": value.image.split(",", 1)[1]},
+                        "features": [{"type": "WEB_DETECTION", "maxResults": 10}],
+                    }]})
+                response.raise_for_status()
+                result = next(iter(response.json().get("responses", [])), {})
+                if result.get("error"):
+                    return FrameSearch(timestamp=value.timestamp, limitation="Google Vision could not search this frame")
+        except (httpx.HTTPError, ValueError):
+            return FrameSearch(timestamp=value.timestamp, limitation="Google Vision search unavailable")
+    matches = []
+    seen = set()
+    for page in result.get("webDetection", {}).get("pagesWithMatchingImages", []):
+        if not (page.get("fullMatchingImages") or page.get("partialMatchingImages")):
+            continue
+        url = page.get("url", "")
+        title = re.sub(r"<[^>]*>", "", page.get("pageTitle", "")).strip()
+        if title and url not in seen and re.fullmatch(r"https://[^\s]{1,1992}", url):
+            matches.append(FrameMatch(title=title[:300], url=url))
+            seen.add(url)
+        if len(matches) == 5:
+            break
+    return FrameSearch(timestamp=value.timestamp, matches=matches,
+                       limitation="" if matches else "No web page matching the frame was found")
+
+
+@app.post("/speaker-suggestion")
+async def speaker_suggestion(request: Request):
+    require_workflow_access()
+    try:
+        value = SpeakerSuggestionRequest.model_validate(await body(request, 24000))
+    except ValidationError:
+        raise HTTPException(422, "Invalid speaker lookup evidence")
+    credits = [title for title in [value.title, *(page.title for page in value.frameSearch.matches)]
+               if re.search(r"\b(?:interview with|speaks on|says|speaking|guest|hosted by|debate with)\b", title, re.I)]
+    evidence = [*credits, value.nameplate, *(line[:500] for line in value.captions)]
+    tags = []
+    youtube_key = os.environ.get("YOUTUBE_API_KEY") or engine.credentials.get("youtube")
+    if value.videoId and youtube_key:
+        try:
+            async with httpx.AsyncClient(timeout=6) as client:
+                lookup = await client.get("https://www.googleapis.com/youtube/v3/videos", params={
+                    "part": "snippet", "id": value.videoId, "key": youtube_key, "fields": "items(id,snippet(tags))",
+                })
+                if lookup.is_success:
+                    tags = [str(tag)[:150] for item in lookup.json().get("items", []) if item.get("id") == value.videoId
+                            for tag in item.get("snippet", {}).get("tags", [])][:40]
+        except (httpx.HTTPError, ValueError):
+            pass
+    if not any(evidence):
+        return {"name": "", "source": ""}
+    addressed = addressed_guest(value.captions, tags)
+    if addressed:
+        return addressed
+    try:
+        result = await engine.complete("", 'Return JSON {"name":"","source":""}. Identify only an explicitly named '
+            "speaker in nearby captions, an explicit speaker credit, or a person explicitly labeled by the selected "
+            "on-screen Urdu nameplate. Nameplates and captions can contain spelling errors. Use publisher tags to "
+            "normalize a name when the selected nameplate or a caption address followed by a reply corroborates it. "
+            "An honorific address followed directly by the person's reply counts as corroboration. "
+            "Tags, party badges, topic mentions, and a matching image alone are insufficient. Copy an exact evidence string "
+            "containing the returned name, or leave both fields empty.", {"frameEvidence": evidence, "publisherTags": tags})
+    except (ValueError, httpx.HTTPError) as error:
+        raise HTTPException(502, "Speaker suggestion provider unavailable") from error
+    name, source = result.get("name"), result.get("source")
+    if isinstance(name, str) and isinstance(source, str) and 0 < len(name.strip()) <= 100 and (
+        (source in evidence and name in source) or (source in tags and name.strip().casefold() == source.casefold())
+    ):
+        return {"name": name.strip(), "source": source}
+    return {"name": "", "source": ""}
+
+
+@app.post("/speaker-nameplate")
+async def speaker_nameplate(request: Request):
+    if not engine.access["youtube"]:
+        raise HTTPException(403, "YouTube access is disabled")
+    import base64
+    import io
+    from PIL import Image, ImageOps
+    try:
+        value = NameplateRequest.model_validate(await body(request, 1_100_000))
+        with Image.open(io.BytesIO(base64.b64decode(value.image.split(",", 1)[1], validate=True))) as frame:
+            width, height = frame.size
+            if width * height > 8_000_000:
+                raise HTTPException(413, "Image dimensions exceed OCR budget")
+            x, y = round(value.x * width), round(value.y * height)
+            tiles = []
+            for dx, dy in ((max(1, width // 13), max(1, height // 34)), (max(1, width // 11), max(1, height // 27))):
+                tile = frame.crop((max(0, x - dx), max(0, y - dy), min(width, x + dx), min(height, y + dy))).convert("L")
+                tile = ImageOps.autocontrast(tile).resize((max(320, tile.width * 4), max(80, tile.height * 4)))
+                for variant in (tile, ImageOps.invert(tile)):
+                    image = io.BytesIO()
+                    ImageOps.expand(variant, 18, fill=variant.getpixel((0, 0))).convert("RGB").save(image, "JPEG", quality=95)
+                    tiles.append({"image": "data:image/jpeg;base64," + base64.b64encode(image.getvalue()).decode(),
+                                  "timestamp": value.timestamp, "nameplate": True})
+    except (ValueError, OSError):
+        raise HTTPException(422, "Unreadable nameplate crop")
+    try:
+        async with visual_slots:
+            result = await ocr_tiles(tiles)
+    except (ValueError, OSError, asyncio.TimeoutError) as error:
+        raise HTTPException(502, "Urdu nameplate OCR unavailable") from error
+    candidates = []
+    for language, pattern in (("eng", r"[A-Za-z]{2}"), ("urd", r"[\u0600-\u06ff]{2}")):
+        rows = [row for row in result["rows"] if row["language"] == language and re.search(pattern, row["text"])]
+        best = max(rows, key=lambda row: row["confidence"], default=None)
+        if best:
+            candidates.append({"text": best["text"][:150].strip(), "confidence": best["confidence"], "language": language})
+    return {"text": " / ".join(row["text"] for row in candidates if row["confidence"] >= 55)[:300],
+            "candidates": candidates}
 
 
 @app.post("/visual-text")

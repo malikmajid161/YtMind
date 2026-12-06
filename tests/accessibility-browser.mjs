@@ -35,7 +35,7 @@ async function inspect(view) {
 }
 try {
   await page.goto("http://127.0.0.1:4177/panel.html?preview");
-  await page.getByText("YOUR STUDY NOTES", { exact: true }).waitFor();
+  await page.getByText("YOUR SUMMARY", { exact: true }).waitFor();
   for (const tab of [
     "notes",
     "chat",

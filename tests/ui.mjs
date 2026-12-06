@@ -20,7 +20,7 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("http://127.0.0.1:4174/panel.html?preview");
-  await page.getByText("YOUR STUDY NOTES", { exact: true }).waitFor();
+  await page.getByText("YOUR SUMMARY", { exact: true }).waitFor();
   const notesTab = page.locator('.tabs [data-tab="notes"]');
   assert.equal(await notesTab.getAttribute("aria-current"), "page");
   assert.equal(

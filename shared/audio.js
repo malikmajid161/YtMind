@@ -1,3 +1,4 @@
+import { groqRequest } from "./groq-transport.js";
 import { validateSegments } from "./source.js";
 import { assertAccess } from "./access-policy.js";
 export const MAX_AUDIO_BYTES = 24 * 1024 * 1024;
@@ -27,17 +28,18 @@ export async function transcribeAudio(
   form.append("temperature", "0");
   let response;
   try {
-    response = await fetcher(
-      "https://api.groq.com/openai/v1/audio/transcriptions",
+    response = await groqRequest(
+      "audio",
+      apiKey,
       {
         method: "POST",
         credentials: "omit",
-        headers: { Authorization: `Bearer ${apiKey}` },
         body: form,
         signal: signal
           ? AbortSignal.any([signal, AbortSignal.timeout(120000)])
           : AbortSignal.timeout(120000),
       },
+      fetcher,
     );
   } catch {
     if (signal?.aborted)

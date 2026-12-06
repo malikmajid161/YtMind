@@ -1,3 +1,4 @@
+import { groqRequest } from "../shared/groq-transport.js";
 import { defaults } from "../shared/core.js";
 import { assertAccess } from "../shared/access-policy.js";
 export async function listModels(apiKey, fetcher = fetch) {
@@ -5,11 +6,10 @@ export async function listModels(apiKey, fetcher = fetch) {
     throw new Error("Enter your Groq key before checking the connection.");
   let response;
   try {
-    response = await fetcher("https://api.groq.com/openai/v1/models", {
+    response = await groqRequest("models", apiKey, {
       credentials: "omit",
-      headers: { Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(25000),
-    });
+    }, fetcher);
   } catch {
     throw new Error(
       "Groq could not be reached. Check your connection and retry.",
@@ -51,15 +51,15 @@ export async function complete(
   let formatRetried = false;
   try {
     for (let attempt = 0; attempt <= retries; attempt++) {
-      response = await fetcher(
-        "https://api.groq.com/openai/v1/chat/completions",
+      response = await groqRequest(
+        "chat",
+        settings.apiKey,
         {
           method: "POST",
           credentials: "omit",
           signal: AbortSignal.timeout(25000),
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${settings.apiKey}`,
           },
           body: JSON.stringify({
             model: model || defaults.model,
@@ -90,6 +90,7 @@ export async function complete(
               : {}),
           }),
         },
+        fetcher,
       );
       if (!response.ok) {
         providerError = await response

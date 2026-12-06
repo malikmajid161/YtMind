@@ -172,7 +172,7 @@ export async function testStudio(browser, port = 4174) {
     await page.getByText("YOUR FLASHCARDS", { exact: true }).waitFor();
     await page.locator('[data-generate="notes"]:enabled').waitFor();
     await page.locator('[data-generate="notes"]').click();
-    await page.getByText("YOUR STUDY NOTES", { exact: true }).waitFor();
+    await page.getByText("YOUR SUMMARY", { exact: true }).waitFor();
 
     await page.locator('[data-tab="library"]').click();
     assert.equal(await page.locator(".library-card").count(), 1);

@@ -15,7 +15,7 @@ test("expired workflow sessions reconnect once and preserve POST idempotency", a
   let requests = 0,
     sessions = 0;
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url.endsWith("/health")) return Response.json({ protocolVersion: 2 });
+    if (url.endsWith("/health")) return Response.json({ protocolVersion: 3 });
     if (url.endsWith("/session")) {
       sessions++;
       return Response.json({ token: "renewed" });
@@ -45,7 +45,7 @@ test("repeated authentication rejection stops after one session renewal", async 
   extensionContext(t);
   let sessions = 0;
   t.mock.method(globalThis, "fetch", async (url) => {
-    if (url.endsWith("/health")) return Response.json({ protocolVersion: 2 });
+    if (url.endsWith("/health")) return Response.json({ protocolVersion: 3 });
     if (url.endsWith("/session")) {
       sessions++;
       return Response.json({ token: "renewed" });
@@ -123,7 +123,7 @@ test("stale backend protocol is detected before any run request", async (t) => {
   t.mock.method(globalThis, "fetch", async (url) => {
     calls.push(url);
     return Response.json(
-      url.endsWith("/session") ? { token: "fixture" } : { version: 1 },
+      url.endsWith("/session") ? { token: "fixture" } : { protocolVersion: 2 },
     );
   });
   const client = new WorkflowClient();

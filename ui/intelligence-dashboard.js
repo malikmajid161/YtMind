@@ -1,8 +1,11 @@
 /** Lightweight dashboard over the local durable runtime.
  * DOM and event history are bounded. Models, retrieval and execution run outside Chrome.
  */
+import { youtubeVideoId } from "../shared/source.js";
 import { WorkflowClient } from "../shared/workflow-client.js";
+import { dashboardMarkup } from "./workspace/dashboard-layout.js";
 import { WorkflowGraph } from "./workflow-graph.js";
+import { stackAnswerTables } from "./answer-table.js";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 
@@ -14,11 +17,25 @@ const agents = {
   language: "Language context",
   response: "Answer synthesis",
 };
+const stageDescriptions = {
+  source: "Receives the video's captions and any readable frame text from the extension. If the run needs captions, the local service tries to retrieve them.",
+  video: "Turns captions and frame text into timestamped evidence. It samples across the timeline for Full Review and summaries, or ranks evidence by relevance for questions. Semantic search can use the local Chroma index.",
+  entities: "Extracts names from the selected evidence and checks the quoted mentions. It searches Wikipedia and Wikidata for possible matches and records whether a match is uncertain.",
+  claims: "Extracts factual statements with supporting video timestamps and retrieves reference passages. If the local claim model is enabled, it scores whether the passages support or contradict each claim.",
+  related: "Uses the selected evidence to form a YouTube search query. It retrieves related video metadata and, when requested and available, compares excerpts from their captions.",
+  language: "Reviews exact excerpts for language and context, retaining the surrounding meaning and the timestamp for each finding.",
+  response: "Sends the selected evidence and available stage results to Groq. The local service streams the answer and checks that every numbered citation points to a supplied excerpt.",
+};
+const displayText = (text) => String(text).replace(/(?:〔|\[)\s*اصل متن\s*(?:〕|\])|[\u0900-\u097f]+(?:[ \t]+[\u0900-\u097f]+)*/g, "[English wording unavailable]");
+const entityName = (entity) => entity?.displayName || entity?.resolved?.title ||
+  (/[\u0900-\u097f]/.test(entity?.name || "") ? "Name needs verification" : entity?.name);
 const element = (tag, text) => {
   const item = document.createElement(tag);
-  if (text !== undefined) item.textContent = text;
+  if (text !== undefined) item.textContent = displayText(text);
   return item;
 };
+const timestampText = (seconds) =>
+  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
 export function installIntelligenceDashboard({ api, tabId, videoId }) {
   const root = document.querySelector("#dashboard");
@@ -30,64 +47,190 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
     frameRequest = null,
     launching = false;
   let storyboardOCR = [];
+  let threadId = "";
+  let threadRuns = [];
   const $ = (query) => root.querySelector(query);
-  root.innerHTML = `<div class="workflow-heading"><h2>YouTube intelligence</h2><span id="workflow-connection" role="status">Local service disconnected</span></div>
-    <details class="workflow-config"><summary>Workflow connection &amp; resource settings</summary>
-      <p>Heavy analysis runs in the local service. Start it with <code>npm run start:workflow</code>. Pair using the extension ID shown at chrome://extensions.</p>
-      <label>YouTube search API key <input id="workflow-youtube-key" type="password" autocomplete="off" maxlength="200"></label>
-      <label>Wikimedia app identity <input id="workflow-wikimedia-agent" maxlength="500" placeholder="Uses the YTMind project identity by default"></label>
-      <label>Wikimedia OAuth access token <input id="workflow-wikimedia-token" type="password" autocomplete="off" maxlength="4096"></label>
-      <p>The YTMind project identity is configured automatically. An OAuth token is optional for authorized account access. Access denials pause requests for five minutes.</p>
-      <label class="check"><input id="workflow-semantic" type="checkbox">Multilingual vector retrieval (loads a local model)</label>
-      <label class="check"><input id="workflow-nli" type="checkbox">Local NLI claim scoring (loads a larger model)</label>
-      <label class="check"><input id="workflow-related-transcripts" type="checkbox">Retrieve up to three related public caption tracks for comparison</label>
-      <button type="button" id="workflow-connect">Connect local service</button>
-      <p>Connect shares your configured Groq key with this computer's workflow process for the current service session. Keys are kept out of run records.</p>
-    </details>
-    <nav class="workflow-tabs" role="tablist" aria-label="Intelligence tools">
-      <button role="tab" aria-selected="true" aria-controls="workflow-live" id="tab-live" data-workflow-tab="live">Live Summary</button>
-      <button role="tab" aria-selected="false" aria-controls="workflow-chat" id="tab-chat" data-workflow-tab="chat" tabindex="-1">AI Assistant</button>
-      <button role="tab" aria-selected="false" aria-controls="workflow-analysis" id="tab-analysis" data-workflow-tab="analysis" tabindex="-1">Video Intelligence</button>
-    </nav>
-    <section id="workflow-live" role="tabpanel" aria-labelledby="tab-live">
-      <div class="workflow-controls"><label>Workflow<select id="workflow-mode"><option value="summary">Video summary</option><option value="notes">Study notes</option><option value="full">Full intelligence review</option></select></label>
-      <label>Answer language<select id="workflow-language"><option>English</option><option>Urdu</option><option>Roman Urdu</option></select></label>
-      <button id="workflow-start" type="button">Analyze saved evidence</button></div>
-      <p id="workflow-coverage">Caption and frame coverage will be measured when a workflow starts.</p>
-    </section>
-    <section id="workflow-chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
-      <label for="workflow-question">Ask about this video</label><textarea id="workflow-question" dir="auto" maxlength="8000" rows="4"></textarea>
-      <button id="workflow-ask" type="button">Ask with evidence</button>
-    </section>
-    <section id="workflow-analysis" role="tabpanel" aria-labelledby="tab-analysis" hidden>
-      <div class="analysis-actions"><button data-analysis="entities">People &amp; entities</button><button data-analysis="claims">Fact check</button><button data-analysis="related">Related discussions</button><button data-analysis="compare">Compare perspectives</button><button data-analysis="language">Language analysis</button><button data-analysis="notes">Key moments</button></div>
-      <button id="workflow-storyboard" type="button">Extract storyboard text</button>
-      <p id="workflow-storyboard-status">English/Urdu OCR runs outside Chrome. Unavailable storyboards fall back to one live player frame.</p>
-      <div id="workflow-findings"></div>
-    </section>
-    <section aria-label="Live workflow graph"><div class="workflow-graph-shell"><div id="workflow-graph" class="workflow-graph"></div></div>
-      <p id="workflow-status" role="status" aria-live="polite">Choose an analysis to begin.</p>
-      <div class="workflow-controls"><button id="workflow-cancel" disabled>Cancel workflow</button><button id="workflow-resume" disabled>Resume interrupted run</button><button id="workflow-export" disabled>Export execution record</button><button id="workflow-delete" disabled>Delete saved run</button></div>
-      <details><summary>Execution record</summary><ol id="workflow-events"></ol></details>
-    </section>
-    <article id="workflow-answer" aria-label="Source-grounded answer" dir="auto" hidden></article>
-    <details><summary>Sources &amp; evidence</summary><div id="workflow-citations"></div></details>
-    <label>Saved workflows<select id="workflow-history"><option value="">Choose a saved run</option></select></label>`;
-
-  const origin = element("article");
-  origin.className = "workflow-origin";
-  origin.dataset.agent = "source";
-  origin.dataset.state = "completed";
-  origin.append(
-    element("strong", "YouTube source"),
-    element("span", "Video selected"),
+  root.innerHTML = dashboardMarkup;
+  const snapshotsKey = `speakerSnapshots:${videoId}`;
+  const loadedSnapshots = chrome.storage.local.get(snapshotsKey).then(
+    (data) => Array.isArray(data[snapshotsKey]) ? data[snapshotsKey] : [],
   );
-  $("#workflow-graph").append(origin);
-  for (const [id, name] of Object.entries(agents)) {
+  let snapshots = [];
+  const renderSnapshots = () => {
+    $("#workflow-speaker-capture").disabled = snapshots.length >= 8;
+    $("#workflow-speaker-update").disabled = !snapshots.length;
+    $("#workflow-speaker-list").replaceChildren(...snapshots.map((snapshot) => {
+      const card = element("article");
+      const image = element("img");
+      image.src = snapshot.image;
+      image.alt = snapshot.name ? `Video frame labeled ${snapshot.name}` : "Video frame with an unnamed speaker";
+      image.tabIndex = 0;
+      image.setAttribute("role", "button");
+      image.setAttribute("aria-label", `${image.alt}. Select a nameplate with the pointer or arrow keys.`);
+      let position;
+      image.addEventListener("keydown", (event) => {
+        const delta = { ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.05], ArrowDown: [0, .05] }[event.key];
+        if (!delta && event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        const { x, y } = position || { x: .5, y: .78 };
+        const [dx, dy] = delta || [0, 0];
+        position = { x: Math.min(1, Math.max(0, x + dx)), y: Math.min(1, Math.max(0, y + dy)) };
+        suggestion.textContent = `Nameplate selection: ${Math.round(position.x * 100)}% across, ${Math.round(position.y * 100)}% down.`;
+      });
+      image.addEventListener("click", (event) => {
+        const box = image.getBoundingClientRect();
+        const scale = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight);
+        const width = image.naturalWidth * scale;
+        const height = image.naturalHeight * scale;
+        const x = (event.clientX - box.left - (box.width - width) / 2) / width;
+        const y = (event.clientY - box.top - (box.height - height) / 2) / height;
+        if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+          position = { x, y };
+          suggestion.textContent = "Nameplate selected. Choose Suggest name to read it.";
+        }
+      });
+      const seconds = Math.floor(snapshot.timestamp);
+      const source = element("p", `Video at ${timestampText(seconds)}`);
+      const form = element("form");
+      const label = element("label", "Speaker name");
+      const name = element("input");
+      name.type = "text";
+      name.maxLength = 100;
+      name.value = snapshot.name;
+      label.append(name);
+      const save = element("button", "Save name");
+      const suggest = element("button", "Suggest name");
+      suggest.type = "button";
+      const suggestion = element("p");
+      suggestion.setAttribute("role", "status");
+      suggest.onclick = guard(async () => {
+        suggest.disabled = true;
+        try {
+          if (!connected) await connectService();
+          const source = await api("AGENT_EVIDENCE", { videoId });
+          const frame = { image: snapshot.image, timestamp: snapshot.timestamp };
+          const lookup = position ? client.json("/speaker-nameplate", {
+            method: "POST", body: { ...frame, ...position },
+          }).catch(() => ({ text: "" })) : Promise.resolve({ text: "" });
+          const search = client.json("/frame-matches", {
+            method: "POST", body: frame,
+          }).catch(() => ({ timestamp: snapshot.timestamp, matches: [] }));
+          const [{ text: nameplate, candidates = [] }, frameSearch] = await Promise.all([lookup, search]);
+          const captions = source.transcript.filter(({ startTime }) =>
+            Math.abs(startTime - snapshot.timestamp) <= 25).slice(0, 12).map(({ text }) => text.slice(0, 500));
+          const candidate = await client.json("/speaker-suggestion", {
+            method: "POST", body: { videoId, title: source.title.slice(0, 500), captions, frameSearch, nameplate },
+          }).catch((error) => {
+            if (!candidates.length) throw error;
+            return {};
+          });
+          if (candidate.name) {
+            name.value = candidate.name;
+            suggestion.textContent = `Check before saving. Source: ${displayText(candidate.source)} `;
+            const search = element("a", "Cross-check on Google");
+            search.href = `https://www.google.com/search?${new URLSearchParams({ q: `${candidate.name} ${source.title.slice(0, 100)}` })}`;
+            search.target = "_blank";
+            search.rel = "noopener noreferrer";
+            suggestion.append(search);
+            name.focus();
+          } else {
+            suggestion.textContent = candidates.length
+              ? `Check the OCR before saving. ${candidates.map((item) => `${item.language === "urd" ? "Urdu" : "English"}: ${item.text}${item.confidence < 55 ? " (low confidence)" : ""}`).join(" · ")}`
+              : "No explicit speaker credit found. You can enter a verified name.";
+          }
+        } finally {
+          suggest.disabled = false;
+        }
+      });
+      const remove = element("button", "Remove snapshot");
+      remove.type = "button";
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        void guard(async () => {
+          await updateSnapshots((items) => items.map((item) =>
+            item.id === snapshot.id ? { ...item, name: name.value.trim() } : item));
+          status("Speaker name saved. Update the summary to use the correction.");
+        })();
+      };
+      remove.onclick = guard(() => updateSnapshots((items) => items.filter((item) => item.id !== snapshot.id)));
+      form.append(label, suggest, suggestion, save, remove);
+      card.append(image, source, form);
+      return card;
+    }));
+  };
+  let snapshotWrite = loadedSnapshots.then((items) => {
+    snapshots = items;
+    renderSnapshots();
+  }).catch((error) => status(error.message));
+  const updateSnapshots = (change) => {
+    const write = snapshotWrite.then(async () => {
+      const next = change(snapshots);
+      await chrome.storage.local.set({ [snapshotsKey]: next });
+      snapshots = next;
+      renderSnapshots();
+    });
+    snapshotWrite = write.catch(() => {});
+    return write;
+  };
+
+  const stageDetails = $("#workflow-stage-details");
+  const stageEvents = new Map();
+  let openStage = null;
+  const showStageDetails = () => {
+    if (!openStage) return;
+    const card = $(`[data-agent="${openStage}"]`);
+    $("#workflow-stage-title").textContent = card.querySelector("strong").textContent;
+    $("#workflow-stage-status").textContent = card.querySelector("span").textContent;
+    $("#workflow-stage-description").textContent = stageDescriptions[openStage];
+    const steps = stageEvents.get(openStage) || [];
+    $("#workflow-stage-events").replaceChildren(...steps.map(({ text, url }) => {
+      const row = element("li");
+      if (url && /^https:\/\//.test(url)) {
+        const link = element("a", text);
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        row.append(link);
+      } else row.textContent = displayText(text);
+      return row;
+    }));
+    $("#workflow-stage-empty").hidden = steps.length > 0;
+  };
+  const closeStageDetails = (restoreFocus) => {
+    const button = openStage && $(`[data-agent="${openStage}"] .workflow-stage-toggle`);
+    button?.setAttribute("aria-expanded", "false");
+    openStage = null;
+    stageDetails.hidden = true;
+    if (restoreFocus) button?.focus();
+  };
+  $("#workflow-stage-close").onclick = () => closeStageDetails(true);
+  stageDetails.onkeydown = (event) => {
+    if (event.key === "Escape") closeStageDetails(true);
+  };
+  for (const [id, name] of Object.entries({ source: "YouTube source", ...agents })) {
     const card = element("article");
     card.dataset.agent = id;
     card.dataset.state = "waiting";
-    card.append(element("strong", name), element("span", "Waiting"));
+    if (id === "source") card.className = "workflow-origin";
+    const button = element("button");
+    button.type = "button";
+    button.className = "workflow-stage-toggle";
+    button.setAttribute("aria-controls", stageDetails.id);
+    button.setAttribute("aria-expanded", "false");
+    button.append(element("strong", name), element("span", id === "source" ? "Waiting for evidence" : "Waiting"));
+    button.onclick = () => {
+      if (openStage === id) {
+        closeStageDetails(true);
+        return;
+      }
+      closeStageDetails(false);
+      openStage = id;
+      button.setAttribute("aria-expanded", "true");
+      stageDetails.hidden = false;
+      showStageDetails();
+      $("#workflow-stage-title").focus();
+    };
+    card.append(button);
     $("#workflow-graph").append(card);
   }
   const graph = new WorkflowGraph(
@@ -114,7 +257,14 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
       await action();
     } catch (error) {
       if (error.name === "AbortError") return;
-      status(error.message || "Local service unavailable");
+      const message = error instanceof TypeError
+        ? "Cannot reach the local workflow service. Start it from the app folder with npm run start:workflow, then choose Reconnect service."
+        : error.message || "Local service unavailable";
+      if (error instanceof TypeError || [401, 403, 426].includes(error.status)) {
+        $("#workflow-connection").textContent = "Local service disconnected";
+        connected = false;
+      }
+      status(message);
     }
   };
   const setAgent = (id, state, text) => {
@@ -122,6 +272,7 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
     if (!card) return;
     card.dataset.state = state;
     card.querySelector("span").textContent = text;
+    if (openStage === id) showStageDetails();
     graph.schedule();
   };
   const renderAnswer = () => {
@@ -129,14 +280,45 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
     const target = $("#workflow-answer");
     target.hidden = false;
     // Streaming stays plain text. Markdown is rendered once at completion.
-    target.textContent = answer;
+    target.textContent = displayText(answer);
+  };
+  const citationTitle = (citation) => citation.sourceTitle ||
+    (!citation.videoId || citation.videoId === videoId ? document.querySelector("#source")?.textContent : "") ||
+    (citation.sourceKind === "ocr" ? "Video frame" : "Video captions");
+  const showPreview = (excerpts = []) => {
+    if (!excerpts.length) return;
+    const target = $("#workflow-preview");
+    const list = element("ul");
+    for (const excerpt of excerpts.slice(0, 5)) {
+      const item = element("li");
+      item.append(element("strong", citationTitle(excerpt)), element("p", excerpt.text));
+      list.append(item);
+    }
+    target.replaceChildren(
+      element("h3", "Preliminary answer"),
+      element("p", "These saved excerpts are available now. The full answer will follow when Groq is available."),
+      list,
+    );
+    target.hidden = false;
   };
   const showCitations = (citations) => {
-    $("#workflow-citations").replaceChildren();
+    const target = $("#workflow-citations");
+    target.replaceChildren();
+    if ((citations?.length || 0) > 6) {
+      target.tabIndex = 0;
+      target.setAttribute("role", "region");
+      target.setAttribute("aria-label", "Cited video excerpts");
+    } else {
+      target.removeAttribute("tabindex");
+      target.removeAttribute("role");
+      target.removeAttribute("aria-label");
+    }
+    if (!citations?.length)
+      target.append(element("p", "No timestamped references in this result yet."));
     for (const item of citations || []) {
       const link = element(
         "a",
-        `${item.citation || item.evidenceId} · ${Math.floor(item.startTime / 60)}:${String(Math.floor(item.startTime % 60)).padStart(2, "0")} · ${item.sourceKind}`,
+        `${citationTitle(item)} · ${timestampText(item.startTime)}`,
       );
       link.href = item.sourceUrl;
       link.target = "_blank";
@@ -145,6 +327,19 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
       card.append(link, element("p", item.text));
       $("#workflow-citations").append(card);
     }
+  };
+  const renderSelectedSources = (evidence = []) => {
+    const details = $("#workflow-selected-sources");
+    const list = details.querySelector("ol");
+    const excerpts = evidence.slice(0, 32);
+    list.replaceChildren(...excerpts.map((item) => {
+      const row = element("li");
+      const start = Math.floor(item.startTime);
+      const label = `${Math.floor(start / 60)}:${String(start % 60).padStart(2, "0")} · ${item.sourceKind}`;
+      row.append(element("strong", label), element("p", item.text));
+      return row;
+    }));
+    details.hidden = !excerpts.length;
   };
   const renderCitedAnswer = (result) => {
     const target = $("#workflow-answer");
@@ -164,45 +359,39 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
       ],
       FORBID_ATTR: ["style", "srcset"],
     });
-    const references = new Map(
-      (result.citations || []).map((citation) => [citation.citation, citation]),
-    );
+    const references = new Map((result.citations || []).map((item) => [item.citation, item]));
     const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
     const textNodes = [];
     while (walker.nextNode()) {
-      if (!walker.currentNode.parentElement.closest("a,pre,code"))
-        textNodes.push(walker.currentNode);
+      textNodes.push(walker.currentNode);
     }
-    for (const textNode of textNodes) {
-      const matches = [...textNode.textContent.matchAll(/\[E\d+\]/g)];
-      if (!matches.length) continue;
+    for (const node of textNodes) {
+      const text = displayText(node.textContent);
+      if (node.parentElement.closest("a,pre,code")) {
+        node.textContent = text;
+        continue;
+      }
       const fragment = document.createDocumentFragment();
       let offset = 0;
-      for (const match of matches) {
-        fragment.append(
-          document.createTextNode(
-            textNode.textContent.slice(offset, match.index),
-          ),
-        );
-        const reference = references.get(match[0]);
-        if (
-          reference &&
-          /^https:\/\/www\.youtube\.com\/watch\?/.test(reference.sourceUrl)
-        ) {
-          const link = element("a", match[0]);
-          link.href = reference.sourceUrl;
-          link.title = `Source at ${Math.floor(reference.startTime / 60)}:${String(Math.floor(reference.startTime % 60)).padStart(2, "0")}`;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          fragment.append(link);
-        } else fragment.append(document.createTextNode(match[0]));
+      for (const match of text.matchAll(/\[E\d+\]/g)) {
+        fragment.append(text.slice(offset, match.index));
+        const source = references.get(match[0]);
+        const badge = element("span", source ? citationTitle(source) : "Unverified reference");
+        badge.className = "workflow-source-badge";
+        badge.title = badge.textContent;
+        fragment.append(badge);
         offset = match.index + match[0].length;
       }
-      fragment.append(
-        document.createTextNode(textNode.textContent.slice(offset)),
-      );
-      textNode.replaceWith(fragment);
+      if (offset) {
+        fragment.append(text.slice(offset));
+        node.replaceWith(fragment);
+      } else node.textContent = text;
     }
+    for (const link of target.querySelectorAll("a[href]")) {
+      if (youtubeVideoId(link.href) && new URL(link.href).searchParams.has("t"))
+        link.replaceWith(document.createTextNode(link.textContent));
+    }
+    stackAnswerTables(target);
     if (result.invalidCitations?.length)
       target.append(
         element(
@@ -211,12 +400,82 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
         ),
       );
   };
+  const showStageRetries = (record) => {
+    if (record.status !== "completed") return;
+    for (const agent of ["entities", "claims", "related", "language"]) {
+      if (!record.artifacts?.[agent]?.error) continue;
+      const card = $(`[data-agent="${agent}"]`);
+      const button = element("button", "Retry stage");
+      button.className = "workflow-stage-retry";
+      button.type = "button";
+      button.setAttribute("aria-label", `Retry ${agents[agent]}`);
+      button.onclick = guard(async () => {
+        const id = runId;
+        await client.json(`/runs/${id}/stages/${agent}/retry`, { method: "POST" });
+        await follow(id);
+      });
+      card.append(button);
+    }
+  };
   const resultCards = (agent, result) => {
+    if (agent === "claims") {
+      const report = $("#workflow-claim-report");
+      const cards = $("#workflow-claim-cards");
+      const claims = result.claims || [];
+      report.hidden = false;
+      report.querySelector("summary").textContent = `Claim Evidence Report · ${claims.length} checked`;
+      cards.replaceChildren();
+      if (!claims.length) {
+        cards.append(element("p", result.error || "No complete factual claims were verified in the supplied excerpts."));
+      }
+      for (const claim of claims) {
+        const card = element("article");
+        card.dir = "auto";
+        const statusLabel = (value) => ({
+          SUPPORTED: "Supported",
+          CONTRADICTED: "Contradicted",
+          DISPUTED: "Disputed",
+          INSUFFICIENT_EVIDENCE: "Insufficient evidence",
+        })[value] || "Not assessed";
+        const translated = /[\u0600-\u06ff\u0900-\u097f]/.test(claim.quote || "");
+        card.append(element("h3", translated ? claim.englishQuote || "Claim in original source" : claim.claim || claim.name));
+        const verdict = element("p", `Evidence status: ${statusLabel(claim.verdict)}`);
+        verdict.className = "workflow-source-badge";
+        card.append(verdict);
+        if (Number.isFinite(claim.timestamp))
+          card.append(element("p", `Video time: ${timestampText(claim.timestamp)}`));
+        if (claim.quote)
+          card.append(element("h4", translated ? "English translation" : "Original excerpt"),
+            element("blockquote", translated ? claim.englishQuote || "English translation unavailable for this saved claim." : claim.quote));
+        const sources = (claim.evidence || []).filter((source) => /^https:\/\//.test(source.url || ""));
+        card.append(element("h4", "Written references"));
+        if (!sources.length) card.append(element("p", "No written references retrieved."));
+        for (const source of sources) {
+          const entry = element("div");
+          const link = element("a", source.title || source.url);
+          link.href = source.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          const score = source.nliScores;
+          const assessment = score?.entailment >= .8 && score?.contradiction >= .8 ? "Disputed" :
+            score?.entailment >= .8 ? "Supports the claim" :
+            score?.contradiction >= .8 ? "Contradicts the claim" :
+            score ? "Inconclusive" : "Retrieved, not assessed";
+          entry.append(link, element("p", assessment));
+          card.append(entry);
+        }
+        for (const limitation of claim.limitations || []) card.append(element("p", limitation));
+        cards.append(card);
+      }
+      return;
+    }
     const target = $("#workflow-findings");
     target.querySelector(`[data-result="${agent}"]`)?.remove();
     const section = element("section");
     section.dataset.result = agent;
     section.append(element("h3", agents[agent]));
+    if (agent === "language" && result.captionScripts?.length)
+      section.append(element("p", `Caption script: ${result.captionScripts.join(", ")}. Script alone does not establish the spoken language.`));
     if (result.error || result.limitation)
       section.append(element("p", result.error || result.limitation));
     const items =
@@ -230,7 +489,7 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
     for (const item of items.slice(0, 50)) {
       const card = element("article");
       card.append(
-        element("strong", item.name || item.claim || item.title),
+        element("strong", agent === "entities" ? entityName(item) : item.name || item.claim || item.title),
         element(
           "p",
           [
@@ -247,14 +506,7 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
       );
       if (item.quote) card.append(element("blockquote", item.quote));
       if (Number.isFinite(item.timestamp)) {
-        const timestamp = element(
-          "a",
-          `Video evidence · ${Math.floor(item.timestamp / 60)}:${String(Math.floor(item.timestamp % 60)).padStart(2, "0")}`,
-        );
-        timestamp.href = `https://www.youtube.com/watch?v=${videoId}&t=${Math.floor(item.timestamp)}s`;
-        timestamp.target = "_blank";
-        timestamp.rel = "noopener noreferrer";
-        card.append(timestamp);
+        card.append(element("p", `Video evidence · ${timestampText(item.timestamp)}`));
       }
       for (const limitation of item.limitations || [])
         card.append(element("p", limitation));
@@ -279,17 +531,48 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
     reveal(section);
   };
   const applyEvent = async (event) => {
+    if (event.type === "entity.resolved" && event.entity)
+      event = { ...event, detail: `Entity mention found: ${entityName(event.entity) || "Name needs verification"}` };
+    if (event.type === "claim.assessed" && event.claim?.englishQuote)
+      event = { ...event, detail: `${event.claim.verdict}: ${event.claim.englishQuote}` };
+    if (event.type === "answer.preview") showPreview(event.result?.citations);
     if (event.type !== "answer.delta") {
+      const stage = event.agent || (event.type === "run.created" ? "source" : null);
+      if (stageDescriptions[stage] && event.detail) {
+        const steps = stageEvents.get(stage) || [];
+        if (stage === "related" && event.type === "stage.completed" && event.result?.query &&
+            !steps.some((step) => step.kind === "research.query")) {
+          steps.push({ kind: "research.query", text: `YouTube search query: ${event.result.query}` });
+          for (const video of event.result.videos || [])
+            steps.push({ text: `${video.title} · ${video.evidenceStatus || "Video metadata retrieved"}`, url: video.url });
+        }
+        stageEvents.set(stage, [...steps.slice(-23), { kind: event.type, text: event.detail, url: event.url }]);
+        if (openStage === stage) showStageDetails();
+      }
       const list = $("#workflow-events");
-      list.append(
-        element(
-          "li",
-          `${new Date(event.at).toLocaleTimeString()} · ${event.detail}`,
-        ),
-      );
+      const pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
+      const item = element("li");
+      item.dataset.kind = event.type;
+      const date = new Date(event.at);
+      const timestamp = element("time", date.toLocaleTimeString());
+      if (Number.isFinite(date.getTime())) timestamp.dateTime = date.toISOString();
+      const label = event.type.split(".").join(" ");
+      const badge = element("small", event.agent ? `${agents[event.agent] || event.agent} · ${label}` : label);
+      item.append(timestamp, badge, element("p", event.detail));
+      list.append(item);
       while (list.children.length > 150) list.firstElementChild.remove();
+      if (pinned) list.scrollTop = list.scrollHeight;
+      status(event.detail);
     }
-    status(event.detail);
+    if (event.type === "run.created")
+      setAgent("source", "running", "Evidence submitted to local service");
+    if (event.status) $("#workflow-stream-state").textContent = event.status.replaceAll("_", " ");
+    if (event.status === "running")
+      $("#workflow-pause").disabled = false;
+    if (event.status === "waiting_for_input")
+      setAgent("source", "interrupted", "Waiting for video evidence");
+    if (event.type === "stage.completed" && event.agent === "video")
+      setAgent("source", "completed", "Evidence prepared for analysis");
     if (event.type === "stage.started")
       setAgent(event.agent, "running", "Running");
     if (event.type === "stage.started" && event.agent === "response") {
@@ -299,6 +582,14 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
     }
     if (event.type === "stage.failed")
       setAgent(event.agent, "failed", event.detail);
+    if (event.type === "stage.paused")
+      setAgent(event.agent, "interrupted", "Waiting for Groq cooldown");
+    if (event.status === "paused" && event.retryAt) {
+      $("#workflow-pause").disabled = true;
+      $("#workflow-resume").disabled = true;
+      $("#workflow-cancel").disabled = false;
+      $("#workflow-answer").setAttribute("aria-busy", "false");
+    }
     if (
       ["tool.started", "tool.completed"].includes(event.type) &&
       event.agent
@@ -317,8 +608,14 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
       );
       if (event.agent === "video" && event.result) {
         const value = event.result;
+        renderSelectedSources(value.evidence);
         $("#workflow-coverage").textContent =
           `${value.transcriptSegments} stored transcript segments · ${value.selectedChunks}/${value.totalChunks} evidence chunks selected. ${value.coverage.description || ""}`;
+        const revision = $("#workflow-source-revision");
+        if (value.sourceRevision) {
+          revision.hidden = false;
+          revision.textContent = `Source revision ${value.sourceRevision} · ${event.cached ? "Restored" : "Prepared"} ${new Date(value.preparedAt * 1000).toLocaleString()} · ${value.visualSamples} readable frame samples`;
+        }
         if (value.indexError)
           $("#workflow-coverage").append(
             ` Vector retrieval unavailable: ${value.indexError}`,
@@ -326,6 +623,7 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
       } else if (event.agent !== "response" && event.result)
         resultCards(event.agent, event.result);
       if (event.agent === "response" && event.result) {
+        $("#workflow-preview").hidden = true;
         $("#workflow-answer").setAttribute("aria-busy", "false");
         answer = event.result.answer;
         if (frameRequest) {
@@ -353,18 +651,55 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
           event.type === "run.cancelled"
             ? "Cancelled"
             : event.type === "run.failed"
-              ? "Failed"
+              ? event.detail || "Failed"
               : "Completed",
         );
       }
       $("#workflow-cancel").disabled = true;
-      $("#workflow-resume").disabled = event.type !== "run.failed";
+      $("#workflow-resume").disabled = !["run.failed", "run.status_changed"].includes(event.type);
     }
+  };
+  const renderThread = () => {
+    const threads = $("#workflow-thread");
+    threads.replaceChildren(new Option("New conversation", ""));
+    const groups = new Map();
+    for (const run of [...threadRuns].reverse())
+      if (run.threadId && !groups.has(run.threadId))
+        groups.set(run.threadId, run.question);
+    for (const [id, question] of groups)
+      threads.add(new Option(question.slice(0, 65), id));
+    threads.value = threadId;
+    const list = $("#workflow-turns");
+    list.replaceChildren();
+    const turns = threadRuns.filter((run) => threadId && run.threadId === threadId);
+    for (const run of turns.reverse()) {
+      const item = element("li");
+      const button = element("button", run.question);
+      button.type = "button";
+      button.onclick = guard(() => follow(run.id));
+      item.append(button);
+      list.append(item);
+    }
+    list.hidden = !turns.length;
+  };
+  $("#workflow-thread").onchange = guard(async () => {
+    threadId = $("#workflow-thread").value;
+    renderThread();
+    const latest = threadRuns.find((run) => run.threadId === threadId);
+    if (latest) await follow(latest.id);
+  });
+  $("#workflow-new-thread").onclick = () => {
+    threadId = "";
+    $("#workflow-question").value = "";
+    renderThread();
+    $("#workflow-question").focus();
   };
   const history = async () => {
     const runs = await client.json(
       `/runs?videoId=${encodeURIComponent(videoId)}`,
     );
+    threadRuns = runs;
+    renderThread();
     const select = $("#workflow-history");
     select.replaceChildren(new Option("Choose a saved run", ""));
     for (const run of runs)
@@ -377,6 +712,43 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
     if (runId) select.value = runId;
     return runs;
   };
+  const followBrowserEvidence = (id, subscription) => {
+    let timer;
+    let attachedTab;
+    const stopped = () => subscription.signal.aborted || streaming !== subscription;
+    const check = async () => {
+      if (stopped()) return;
+      try {
+        const settings = await api("SETTINGS");
+        if (stopped() || !settings.privacy?.youtube || !settings.privacy?.cloud) return;
+        const tabs = await chrome.tabs.query({ url: "https://www.youtube.com/*" });
+        const sourceTab = tabs.find((tab) => !tab.incognito && youtubeVideoId(tab.url) === videoId);
+        if (sourceTab && attachedTab !== sourceTab.id && !stopped()) {
+          await api("CONNECT_VIDEO", { tabId: sourceTab.id });
+          attachedTab = sourceTab.id;
+        }
+        if (!sourceTab) attachedTab = undefined;
+        const source = await api("AGENT_EVIDENCE", { videoId });
+        if (stopped()) return;
+        if (source.transcript.length || source.ocr.length) {
+          const current = await client.json(`/runs/${id}`, { signal: subscription.signal });
+          if (current.status !== "waiting_for_input" || stopped()) return;
+          await client.json(`/runs/${id}/supply`, {
+            method: "POST",
+            body: { videoId, ...source },
+            signal: subscription.signal,
+          });
+          if (!stopped()) await follow(id);
+          return;
+        }
+      } catch (error) {
+        if (stopped() || [403, 404].includes(error.status)) return;
+      }
+      if (!stopped()) timer = setTimeout(check, 5000);
+    };
+    timer = setTimeout(check, 2500);
+    subscription.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  };
   const follow = async (id) => {
     streaming?.abort();
     const subscription = new AbortController();
@@ -387,10 +759,20 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
     }
     runId = id;
     answer = "";
+    closeStageDetails(false);
+    stageEvents.clear();
     $("#workflow-events").replaceChildren();
+    $("#workflow-source-revision").hidden = true;
+    $("#workflow-answer").hidden = true;
+    $("#workflow-preview").hidden = true;
+    $("#workflow-stream-state").textContent = "Loading";
+    setAgent("source", "waiting", "Waiting for evidence");
     $("#workflow-findings").replaceChildren();
+    $("#workflow-claim-report").hidden = true;
+    $("#workflow-claim-cards").replaceChildren();
     $("#workflow-answer").replaceChildren();
     showCitations([]);
+    renderSelectedSources();
     let saved;
     try {
       saved = await client.json(`/runs/${id}`, { signal: subscription.signal });
@@ -408,8 +790,14 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
       return;
     }
     if (subscription.signal.aborted || streaming !== subscription) return;
+    if (saved.retryAt) showPreview(saved.artifacts?.preview?.citations || saved.artifacts?.video?.evidence);
+    if (saved.request?.mode === "chat" && saved.request.threadId) {
+      threadId = saved.request.threadId;
+      renderThread();
+    }
     graph.setPlan(saved.plan || Object.keys(agents));
     for (const name of Object.keys(agents)) {
+      $(`[data-agent="${name}"] .workflow-stage-retry`)?.remove();
       const selected = !saved.plan || saved.plan.includes(name);
       setAgent(
         name,
@@ -421,7 +809,8 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
     $("#workflow-delete").disabled = ["running", "queued"].includes(
       saved.status,
     );
-    $("#workflow-cancel").disabled = false;
+    $("#workflow-pause").disabled = !["queued", "running"].includes(saved.status);
+    $("#workflow-cancel").disabled = !["queued", "running", "waiting_for_input", "paused"].includes(saved.status);
     const record = await client.stream(
       id,
       0,
@@ -438,77 +827,79 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
           connection === "connected"
             ? "Local workflow service connected"
             : "Reconnecting to local workflow service";
+        $("#workflow-stream-state").textContent = connection === "connected" ? "Receiving events" : "Reconnecting";
         if (connection === "reconnecting")
           status("Connection interrupted. Reconnecting to the saved workflow.");
       },
     );
     if (subscription.signal.aborted || streaming !== subscription) return;
     if (record) {
-      if (record.status === "interrupted") {
+      $("#workflow-stream-state").textContent = record.status.replaceAll("_", " ");
+      if (["interrupted", "paused", "waiting_for_input"].includes(record.status)) {
         for (const card of root.querySelectorAll(
           '#workflow-graph [data-state="running"]',
         ))
           setAgent(
             card.dataset.agent,
             "interrupted",
-            "Interrupted; checkpoint retained",
+            record.status === "waiting_for_input" ? "Waiting for video evidence" : "Checkpoint retained",
           );
       }
-      $("#workflow-resume").disabled = !["interrupted", "failed"].includes(
+      $("#workflow-resume").disabled = !["interrupted", "failed", "waiting_for_input", "paused"].includes(
         record.status,
       );
-      $("#workflow-cancel").disabled = true;
+      $("#workflow-pause").disabled = true;
+      $("#workflow-cancel").disabled = !["waiting_for_input", "paused"].includes(record.status);
+      $("#workflow-delete").disabled = false;
+      $("#workflow-resume").textContent = record.status === "waiting_for_input" ? "Supply saved evidence" : "Resume workflow";
       status(
         record.status === "interrupted"
           ? "Service restarted. Resume uses saved stage checkpoints."
           : `Workflow ${record.status}`,
       );
+      showStageRetries(record);
       await history();
+      if (record.status === "waiting_for_input" && !subscription.signal.aborted)
+        followBrowserEvidence(id, subscription);
     }
   };
-  const connectService = async () => {
+  let connecting;
+  const connectService = () => connecting ??= connectWorkflow().finally(() => {
+    connecting = null;
+  });
+  const connectWorkflow = async () => {
     status("Connecting to the local workflow service…");
-    await client.connect();
     const settings = await api("SETTINGS");
     if (
       settings.privacy?.cloud === false ||
       settings.privacy?.youtube === false
     )
       throw new Error("Enable YouTube and Cloud AI access in Settings.");
+    const signal = AbortSignal.timeout(5000);
+    await client.connect(signal);
     await client.json("/access", {
       method: "POST",
       body: { youtube: true, cloud: true },
+      signal,
     });
-    await client.json("/credentials", {
-      method: "POST",
-      body: {
-        groq: settings.apiKey || "",
-        model: settings.model || "openai/gpt-oss-120b",
-        youtube: $("#workflow-youtube-key").value.trim(),
-        ...($("#workflow-wikimedia-agent").value.trim()
-          ? { wikimediaUserAgent: $("#workflow-wikimedia-agent").value.trim() }
-          : {}),
-        ...($("#workflow-wikimedia-token").value.trim()
-          ? { wikimediaToken: $("#workflow-wikimedia-token").value.trim() }
-          : {}),
-      },
-    });
-    $("#workflow-youtube-key").value = "";
-    $("#workflow-wikimedia-token").value = "";
     connected = true;
     await chrome.storage.local.set({ workflowServiceConnected: true });
     $(".workflow-config").open = false;
     $("#workflow-connection").textContent = "Local workflow service connected";
     const runs = await history();
-    const latest = runs[0];
-    if (latest)
-      follow(latest.id).catch((error) => {
+    const latest = runs.find((run) => ["summary", "full"].includes(run.mode));
+    const legacy = !latest && runs[0] && !runs[0].mode ? runs[0] : null;
+    const saved = !runId && (latest || (legacy && ["summary", "full"].includes(
+      (await client.json(`/runs/${legacy.id}`, { signal: AbortSignal.timeout(5000) })).request?.mode) && legacy));
+    if (saved)
+      follow(saved.id).catch((error) => {
         if (error.name !== "AbortError" && !streaming.signal.aborted)
           status(error.message);
       });
     status("Ready. Choose Analyze saved evidence to start the workflow.");
   };
   $("#workflow-connect").onclick = guard(connectService);
+  $("#workflow-reconnect").onclick = guard(connectService);
   const launch = async (mode) => {
     if (launching) return;
     launching = true;
@@ -520,15 +911,32 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
         settings.privacy?.youtube === false
       )
         throw new Error("YouTube or Cloud AI access is off.");
-      // Refresh memory-only credentials after a service restart.
-      await client.json("/credentials", {
-        method: "POST",
-        body: {
-          groq: settings.apiKey || "",
-          model: settings.model || "openai/gpt-oss-120b",
-        },
-      });
+      if (mode === "chat") threadId ||= crypto.randomUUID();
       const source = await api("AGENT_EVIDENCE", { videoId });
+      await snapshotWrite;
+      const speakerLabels = snapshots.filter(({ name }) => name).map(({ name, timestamp }) => ({ name, timestamp }));
+      let frameSearch;
+      let liveOCR = [];
+      if (["full", "entities", "interviews"].includes(mode) && !source.ocr.length && !storyboardOCR.length) {
+        try {
+          status("Reading visible text from the current video frame…");
+          const frame = await api("AGENT_FRAME", { tabId, videoId, nameplate: true });
+          const scanned = await client.json("/visual-text", {
+            method: "POST", body: frame, signal: AbortSignal.timeout(8000),
+          });
+          liveOCR = (scanned.rows || []).filter(({ confidence }) => confidence >= 55)
+            .map(({ text, startTime }) => ({ text, startTime }));
+        } catch {}
+      }
+      if (mode === "interviews") {
+        status("Checking the current video frame for matching web pages…");
+        try {
+          const frame = await api("AGENT_FRAME", { tabId, videoId });
+          frameSearch = await client.json("/frame-matches", { method: "POST", body: frame });
+        } catch {
+          frameSearch = { timestamp: 0, limitation: "Frame search unavailable; checking captions and video credits" };
+        }
+      }
       status("Starting workflow with the saved video evidence…");
       const value = await client.json("/runs", {
         method: "POST",
@@ -536,8 +944,11 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
         body: {
           videoId,
           ...source,
-          ocr: [...source.ocr, ...storyboardOCR],
+          ocr: [...source.ocr, ...storyboardOCR, ...liveOCR],
           mode,
+          ...(speakerLabels.length ? { speakerLabels } : {}),
+          ...(frameSearch ? { frameSearch } : {}),
+          ...(mode === "chat" ? { threadId } : {}),
           question: mode === "chat" ? $("#workflow-question").value.trim() : "",
           language: $("#workflow-language").value,
           semantic: $("#workflow-semantic").checked,
@@ -553,6 +964,16 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
       launching = false;
     }
   };
+  $("#workflow-speaker-capture").onclick = guard(async () => {
+    const frame = await api("AGENT_FRAME", { tabId, videoId, nameplate: true });
+    if (!frame.image?.startsWith("data:image/jpeg;base64,") || !Number.isFinite(frame.timestamp))
+      throw new Error("The video frame could not be captured.");
+    await updateSnapshots((items) => items.length >= 8 ? items : [
+      ...items, { id: crypto.randomUUID(), ...frame, name: "" },
+    ]);
+    $("#workflow-speaker-list").lastElementChild?.querySelector("input")?.focus();
+  });
+  $("#workflow-speaker-update").onclick = guard(() => launch("summary"));
   $("#workflow-start").onclick = guard(() => launch($("#workflow-mode").value));
   $("#workflow-ask").onclick = guard(() => {
     if (!$("#workflow-question").value.trim())
@@ -568,18 +989,21 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
       settings.privacy?.youtube === false
     )
       throw new Error("YouTube or Cloud AI access is off.");
-    await client.json("/credentials", {
-      method: "POST",
-      body: {
-        groq: settings.apiKey || "",
-        model: settings.model || "openai/gpt-oss-120b",
-      },
-    });
-    await client.json(`/runs/${runId}/resume`, { method: "POST" });
-    follow(runId).catch((error) => {
-      if (error.name !== "AbortError") status(error.message);
-    });
+    const current = await client.json(`/runs/${runId}`);
+    if (current.status === "waiting_for_input") {
+      const source = await api("AGENT_EVIDENCE", { videoId });
+      await client.json(`/runs/${runId}/supply`, {
+        method: "POST",
+        body: { videoId, ...source, ocr: [...source.ocr, ...storyboardOCR] },
+      });
+    } else {
+      await client.json(`/runs/${runId}/resume`, { method: "POST" });
+    }
+    await follow(runId);
   });
+  $("#workflow-pause").onclick = guard(() =>
+    client.json(`/runs/${runId}/pause`, { method: "POST" }),
+  );
   $("#workflow-cancel").onclick = guard(() =>
     client.json(`/runs/${runId}/cancel`, { method: "POST" }),
   );
@@ -682,16 +1106,18 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
   let automaticTimer;
   let automaticStopped = false;
   let automaticChecks = 0;
+  let connectionChecks = 0;
   const automaticallyStart = async () => {
     if (automaticStopped || launching || runId) return;
     try {
       const settings = await api("SETTINGS");
-      if (settings.privacy?.youtube === false || settings.privacy?.cloud === false || !settings.apiKey) {
-        status("Automatic analysis needs YouTube access, Cloud AI and an API key in Settings.");
+      if (settings.privacy?.youtube === false || settings.privacy?.cloud === false) {
+        status("Automatic analysis needs YouTube and Cloud AI access.");
         return;
       }
       if (!connected) await connectService();
-      if (runId || automaticStopped) return;
+      connectionChecks = 0;
+      if (runId || automaticStopped || settings.autoNotes === false) return;
       const source = await api("AGENT_EVIDENCE", { videoId });
       if (!(source.transcript?.length || source.ocr?.length)) {
         status("Waiting for video captions or readable frames…");
@@ -700,10 +1126,16 @@ export function installIntelligenceDashboard({ api, tabId, videoId }) {
         else status("No video evidence available yet. Import a transcript in Study tools, then retry analysis.");
         return;
       }
-      await launch("summary");
+      await launch("full");
     } catch (error) {
-      status(`Automatic analysis paused: ${error.message}`);
-      $(".workflow-config").open = true;
+      if (error instanceof TypeError || error.name === "TimeoutError") {
+        connected = false;
+        status("Waiting for the local workflow service to start…");
+        if (!automaticStopped)
+          automaticTimer = setTimeout(automaticallyStart, ++connectionChecks < 12 ? 5000 : 15000);
+      } else {
+        status(`Automatic analysis paused: ${error.message}`);
+      }
     }
   };
   automaticTimer = setTimeout(automaticallyStart, 0);

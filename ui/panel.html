@@ -94,11 +94,11 @@
         </div>
       </section>
       <nav class="tabs" aria-label="Workspace">
-        <button id="intelligence-open" type="button">Intelligence</button>
+        <button data-tab="notes" class="active">Summary</button>
+        <button id="intelligence-open" type="button">Video Analysis</button>
         <button data-tab="home" hidden>Overview</button
-        ><button data-tab="notes" class="active">Notes</button
         ><button data-tab="chat">Ask</button
-        ><button data-tab="actions">Actions</button
+        ><button data-tab="actions">Action Plan</button
         ><button data-tab="graph">Graph</button
         ><button data-tab="vera">Frames</button
         ><button data-tab="library">Library</button
@@ -142,7 +142,7 @@
             autocomplete="off"
             placeholder="gsk_…"
           /><small
-            >Saved locally in this browser.
+            >The local workflow connection uses <code>.env.local</code>. This field is for direct browser access.
             <a
               href="https://console.groq.com/keys"
               target="_blank"

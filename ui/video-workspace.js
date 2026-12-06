@@ -42,6 +42,7 @@ const api = async (type, fields = {}) => {
   return result.data;
 };
 function showView(name) {
+  document.body.dataset.view = name;
   $("#activity").hidden = name === "dashboard";
   for (const button of document.querySelectorAll("[data-view]")) {
     const selected = button.dataset.view === name;
@@ -289,7 +290,7 @@ window.addEventListener("pagehide", () => controller?.abort());
 
 const dashboardFirst = new URLSearchParams(location.search).get("dashboard") === "1";
 if (dashboardFirst) {
-  document.body.classList.add("dashboard-first");
+
   showView("dashboard");
   const tools = document.createElement("details");
   tools.className = "advanced-tools";

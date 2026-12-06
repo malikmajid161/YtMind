@@ -538,7 +538,7 @@ const handleMessage = (m, sender, respond) => {
     try {
       if (document.querySelector("#movie_player.ad-showing, #movie_player.ad-interrupting"))
         throw new Error("Wait for the ad to finish, then retry.");
-      respond(extractFrame(videoElement()));
+      respond(extractFrame(videoElement(), m.nameplate ? 960 : 320));
     } catch (error) {
       respond({ error: error.message });
     }

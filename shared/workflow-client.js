@@ -8,7 +8,7 @@ export class WorkflowClient {
   }
   async request(
     path,
-    { method = "GET", body, signal, headers = {}, retrySession = true } = {},
+    { method = "GET", body, rawBody, signal, headers = {}, retrySession = true, acceptProviderError = false } = {},
   ) {
     if (!this.token && path !== "/session") await this.connect(signal);
     const response = await fetch(this.base + path, {
@@ -21,9 +21,11 @@ export class WorkflowClient {
         ...(body ? { "Content-Type": "application/json" } : {}),
         ...headers,
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: rawBody ?? (body ? JSON.stringify(body) : undefined),
     });
     if (!response.ok) {
+      if (acceptProviderError && response.headers.get("X-YTMind-Provider-Response"))
+        return response;
       if (response.status === 401) {
         this.token = null;
         if (path !== "/session" && retrySession) {
@@ -31,12 +33,15 @@ export class WorkflowClient {
           return this.request(path, {
             method,
             body,
+            rawBody,
+            acceptProviderError,
             signal,
             headers,
             retrySession: false,
           });
         }
       }
+      if (acceptProviderError) return response;
       const error = await response.json().catch(() => ({}));
       const failure = new Error(
         error.detail ||
@@ -54,7 +59,7 @@ export class WorkflowClient {
     const health = await (
       await this.request("/health", { signal, retrySession: false })
     ).json();
-    if (health.protocolVersion !== 2) {
+    if (health.protocolVersion !== 3) {
       this.token = null;
       const error = new Error(
         "The local workflow service needs a restart to load the updated backend.",
